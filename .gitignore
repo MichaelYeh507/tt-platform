@@ -1,0 +1,25 @@
+# secrets
+.env
+.env.local
+*.pem
+
+# data layer: never commit media, frames, or weights
+data/
+*.mp4
+*.mov
+*.mkv
+frames/
+checkpoints/
+*.pt
+*.pth
+outputs/
+
+# python
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+
+# node
+node_modules/
+.next/
