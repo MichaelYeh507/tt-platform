@@ -1,0 +1,606 @@
+# Project Spec: Table Tennis Broadcast Analysis Platform
+
+Status: planned. Not started.
+Owner: Michael Yeh
+Created: 2026-08-10
+Supersedes: `TT-IMPROVEMENT-APP-SPEC.md`, `TT-REPRODUCTION-SPEC.md`.
+Proposed: also supersedes the "Automated Table Tennis Line Judge" resume block.
+Standard: `PROJECT-STANDARDS.md`. Part 2 is the bar. Part 3 is the gate.
+
+---
+
+## 1. What this is
+
+A coach and analyst facing platform for table tennis broadcast footage. Video
+goes in, and ball trajectories, 3D reconstruction, rally structure, bounce
+placement, stroke classification, and player comparison come out.
+
+Two things make it not a clone of what already exists:
+
+1. **Every claim carries a denominator.** Measurement is in the schema, not in a
+   notebook. Claims below their sample-size threshold do not render as findings.
+2. **The labeling tool is a product surface, not a script.** Ground truth is
+   generated inside the app, versioned, and fed back as first-class input.
+
+Both are lifted directly from the Knollwood review-app pattern: make the human
+step fast and labeling stops being the bottleneck.
+
+---
+
+## 2. Scale decision, 2026-08-10
+
+**Evidence.** ProVision is ~43,000 lines (21,369 Python, 21,012 TS/TSX, 698 SQL)
+across 191 files, produced by 4 contributors inside a single ~17-hour window
+(shallow clone; visible history only). That is ~630 lines per person-hour, which
+is generated code, not typed code.
+
+**Implication, both directions.** Scale at this magnitude is achievable solo with
+current tooling, so a thin four-feature surface is an unforced loss and reads as
+a toy next to a full dashboard. But scale is also not a moat, because it is cheap
+for everyone. The non-generatable work is labels, measurements, and assertions.
+
+**Decision.** Build the full surface. Protect the non-generatable phases. The
+feature surface stops the project reading as a toy; the measurement layer is what
+makes it worth reading.
+
+---
+
+## 3. What changed across specs
+
+| Claim | Status | Why |
+|---|---|---|
+| Models trained on professional broadcast | **False** | TTHQ spans professional, semi-professional, and amateur, sourced from YouTube |
+| Amateur-footage degradation as headline | **Cut** | Requires self-filmed phone footage. Not committed to |
+| WTT as evaluation corpus | **Cut** | Absorbed from ProVision's setup unexamined. TTHQ is YouTube-sourced; WTT clips risk landing in TTHQ's train split |
+| Player-facing framing | **Cut** | No user in a broadcast-only corpus |
+| Four-feature minimal surface | **Reversed 2026-08-10** | See §2 |
+| Ground truth before features | **Reversed 2026-08-10** | Owner's call. Mitigated by making labeling a product surface rather than a chore (§8) |
+
+---
+
+## 4. Prior art, audited
+
+### Upstream models
+
+- **UpliftingTableTennis** (Kienzle, Ludwig, Lorenz, Satoh, Lienhart. WACV 2026).
+  SegFormer++ ball and table keypoint detectors trained on TTHQ; 2D-to-3D
+  uplifting transformer trained purely on synthetic data, zero-shot on real
+  video, with rotary positional embedding on frame timestamps for variable frame
+  rate and missing detections. torch.hub. Variants `segformerpp_b0`,
+  `segformerpp_b2`, `wasb`, `vitpose`.
+- **TTHQ.** 1920x1080, 14 match videos plus 5 highlight compilations, 9,092
+  hand-annotated ball frames. Calibration reconstructible from 13 table keypoints
+  plus known metric dimensions.
+- **TrackNet** (yastrebksv). Comparison detector.
+
+**Use SegFormer++** as primary. It is what the paper trained and reports, which
+is what makes reproduction meaningful. WASB is the comparison arm. ViTPose is
+excluded (mmcv).
+
+### ProVision, read from source
+
+Recorded because differentiation claims should rest on the codebase, not the
+README.
+
+| README claim | Present in code |
+|---|---|
+| SegFormer++ | zero references |
+| WASB | zero references |
+| ViTPose | zero references |
+| Shot quality scores | zero references |
+| Player similarity modeling | zero references |
+| Longitudinal trend analysis | zero references |
+| Technique efficiency | zero references |
+| Head-to-head advice | one frontend string |
+| Matchup recommendations | `matchup` is tournament bracket seed data |
+
+What actually runs: TrackNet with a **tennis** checkpoint (`tracknet_tennis.pt`)
+applied to table tennis; pose via MoveNet Lightning, MediaPipe, and YOLOv11-pose;
+MiDaS monocular depth labeled as "SAM3D"; hand-written forehand/backhand
+heuristics on pose keypoints with a nose-visibility check to correct left/right
+swap when a player faces away. UpliftingTableTennis appears once, as a remote
+path SSH'd into on a RunPod A100 and invoked as a subprocess.
+
+One test file, `test_sam2.py`, which is a benchmark with zero assertions. Zero
+accuracy numbers anywhere. They do ship `.env.example` for both services plus
+`DEPLOYMENT_GUIDE.md` and `RUNPOD_SETUP.md`, so "how to run it" is **not** a
+differentiator against this comparison.
+
+**Verify before claiming.** Confirm `tracknet_tennis.pt` is genuinely
+tennis-trained weights and not a misleading filename before the domain-mismatch
+contrast appears in any README or interview answer.
+
+---
+
+## 5. Corpus and data handling
+
+**Evaluation corpus: the TTHQ test split.** Published baselines, shipped
+annotations, no contamination question.
+
+**Never commit video, frames, or weights.** Commit `video_list.txt` references,
+timestamps, frame ranges, extraction parameters, and `fetch.py` that rebuilds the
+corpus from an empty directory.
+
+`.gitignore` covers video, frames, weights, `.env`, eval output, and `__pycache__`.
+`.env.example` committed for both services. Secrets never in the tree.
+
+---
+
+## 6. Domain model
+
+Postgres via Supabase. The measurement tables are the point; they are not an
+afterthought bolted onto an analytics schema.
+
+```sql
+-- ============ identity and org ============
+-- auth.users is Supabase-managed.
+
+create table profiles (
+  id            uuid primary key references auth.users(id) on delete cascade,
+  display_name  text not null,
+  role          text not null default 'analyst'
+                check (role in ('analyst','coach','admin')),
+  created_at    timestamptz not null default now()
+);
+
+-- ============ subjects ============
+create table players (
+  id            uuid primary key default gen_random_uuid(),
+  full_name     text not null,
+  handedness    text check (handedness in ('right','left','unknown'))
+                default 'unknown',
+  ittf_id       text,
+  created_by    uuid references profiles(id),
+  created_at    timestamptz not null default now()
+);
+
+create table matches (
+  id            uuid primary key default gen_random_uuid(),
+  title         text not null,
+  event_name    text,
+  played_on     date,
+  player_near   uuid references players(id),
+  player_far    uuid references players(id),
+  created_by    uuid references profiles(id),
+  created_at    timestamptz not null default now()
+);
+
+-- ============ source media ============
+-- Video bytes are NEVER stored in git. Source rows carry provenance only.
+create table videos (
+  id              uuid primary key default gen_random_uuid(),
+  match_id        uuid references matches(id) on delete set null,
+  source_kind     text not null
+                  check (source_kind in ('tthq','user_upload','youtube')),
+  source_ref      text not null,          -- video_list.txt key, URL, or storage path
+  fps             numeric,
+  width           int,
+  height          int,
+  duration_s      numeric,
+  in_tthq_split   text check (in_tthq_split in ('train','test','none')),
+  created_at      timestamptz not null default now()
+);
+comment on column videos.in_tthq_split is
+  'Contamination guard. Any video in the train split is excluded from evaluation.';
+
+-- ============ processing ============
+create table jobs (
+  id            uuid primary key default gen_random_uuid(),
+  video_id      uuid not null references videos(id) on delete cascade,
+  kind          text not null
+                check (kind in ('detect','uplift','rally','bounce','pose','stroke')),
+  status        text not null default 'queued'
+                check (status in ('queued','running','succeeded','failed')),
+  model_name    text,                     -- e.g. segformerpp_b2
+  model_version text,
+  config        jsonb not null default '{}',
+  hardware      text,                     -- free-text machine label
+  started_at    timestamptz,
+  finished_at   timestamptz,
+  wall_clock_s  numeric,
+  peak_mem_mb   numeric,
+  error         text
+);
+create index on jobs (video_id, kind, status);
+comment on table jobs is
+  'Every inference run is a row. wall_clock_s and hardware are the deployment-cost number.';
+
+-- ============ pipeline output ============
+create table detections (
+  id            bigserial primary key,
+  job_id        uuid not null references jobs(id) on delete cascade,
+  frame_idx     int not null,
+  x_px          numeric,
+  y_px          numeric,
+  confidence    numeric,
+  visible       boolean not null default true
+);
+create index on detections (job_id, frame_idx);
+
+create table calibrations (
+  id            uuid primary key default gen_random_uuid(),
+  job_id        uuid not null references jobs(id) on delete cascade,
+  frame_idx     int not null,
+  keypoints     jsonb not null,           -- 13 table keypoints
+  homography    jsonb not null            -- 3x3, px -> table metres
+);
+
+create table rallies (
+  id            uuid primary key default gen_random_uuid(),
+  video_id      uuid not null references videos(id) on delete cascade,
+  job_id        uuid references jobs(id) on delete set null,
+  start_frame   int not null,
+  end_frame     int not null,
+  shot_count    int,
+  source        text not null default 'model'
+                check (source in ('model','human')),
+  check (end_frame > start_frame)
+);
+create index on rallies (video_id, start_frame);
+
+create table bounces (
+  id            uuid primary key default gen_random_uuid(),
+  rally_id      uuid references rallies(id) on delete cascade,
+  job_id        uuid references jobs(id) on delete set null,
+  frame_idx     int not null,
+  x_m           numeric,                  -- table coords, metres from near-left corner
+  y_m           numeric,
+  side          text check (side in ('near','far')),
+  confidence    numeric,
+  source        text not null default 'model'
+                check (source in ('model','human'))
+);
+create index on bounces (rally_id);
+
+create table trajectories (
+  id            uuid primary key default gen_random_uuid(),
+  rally_id      uuid not null references rallies(id) on delete cascade,
+  job_id        uuid references jobs(id) on delete set null,
+  points        jsonb not null,           -- [{t, x, y, z}]
+  spin          jsonb
+);
+
+create table strokes (
+  id            uuid primary key default gen_random_uuid(),
+  rally_id      uuid not null references rallies(id) on delete cascade,
+  job_id        uuid references jobs(id) on delete set null,
+  player_id     uuid references players(id),
+  frame_idx     int not null,
+  side          text check (side in ('forehand','backhand','unknown')),
+  confidence    numeric,
+  source        text not null default 'model'
+                check (source in ('model','human'))
+);
+
+-- ============ measurement (the differentiator) ============
+create table label_sets (
+  id            uuid primary key default gen_random_uuid(),
+  name          text not null,
+  target        text not null
+                check (target in ('rally_boundary','bounce','stroke_side','ball_position')),
+  protocol_note text not null,
+  frozen_at     timestamptz,              -- null until labeling is closed
+  created_by    uuid references profiles(id),
+  created_at    timestamptz not null default now()
+);
+comment on column label_sets.frozen_at is
+  'Labels are appended before model output is viewed. Freezing prevents post-hoc edits.';
+
+create table labels (
+  id            uuid primary key default gen_random_uuid(),
+  label_set_id  uuid not null references label_sets(id) on delete cascade,
+  video_id      uuid not null references videos(id) on delete cascade,
+  frame_idx     int,
+  payload       jsonb not null,           -- shape depends on label_set.target
+  labeled_by    uuid references profiles(id),
+  labeled_at    timestamptz not null default now(),
+  ambiguous     boolean not null default false,
+  note          text
+);
+create index on labels (label_set_id, video_id, frame_idx);
+comment on column labels.ambiguous is
+  'Ambiguous cases are logged, never silently resolved. Spec bugs contaminate accuracy.';
+
+create table eval_runs (
+  id            uuid primary key default gen_random_uuid(),
+  label_set_id  uuid not null references label_sets(id),
+  job_id        uuid references jobs(id),
+  metric        text not null,            -- recall, precision, accuracy, median_offset_frames
+  stratum       text,                     -- null = pooled
+  numerator     int,
+  denominator   int not null,
+  point_est     numeric,
+  ci_low        numeric,
+  ci_high       numeric,
+  ci_method     text not null default 'wilson',
+  published_ref numeric,                  -- paper's reported value, where one exists
+  run_at        timestamptz not null default now(),
+  config        jsonb not null default '{}'
+);
+comment on table eval_runs is
+  'Every number the UI can display lives here. No denominator, no row. No row, no claim.';
+
+create table claim_gates (
+  metric        text primary key,
+  min_n         int not null,
+  rationale     text not null
+);
+-- seeded, not inferred after seeing results
+insert into claim_gates (metric, min_n, rationale) values
+  ('rally_boundary_recall',    100, 'Wilson near +/-9 pts at n=100; below this the interval swamps the estimate'),
+  ('rally_boundary_precision', 100, 'Same'),
+  ('bounce_placement_rate',    150, 'Placement splits into thirds; per-cell n collapses fast'),
+  ('stroke_side_accuracy',     200, 'Two-class with real ambiguity at the boundary'),
+  ('ball_detection_rate',      500, 'Frame-level, cheap to accumulate, so the bar is higher');
+```
+
+**Row-level security.** RLS on every user-owned table. Policy: a profile reads
+and writes rows it created, plus rows on matches shared with it. `eval_runs` and
+`claim_gates` are readable by all authenticated users and writable only by the
+harness service role, so numbers cannot be edited from the UI.
+
+---
+
+## 7. Backend architecture
+
+FastAPI. Same stack as the resume, no new languages.
+
+```
+POST /videos                      register source, provenance, TTHQ split flag
+POST /videos/{id}/jobs            enqueue detect | uplift | rally | bounce | pose | stroke
+GET  /jobs/{id}                   status, wall clock, peak memory, hardware
+GET  /videos/{id}/rallies         segmented rallies
+GET  /rallies/{id}/trajectory     3D points and spin
+GET  /matches/{id}/analytics      aggregated stats, each gated (see below)
+POST /label-sets                  create with protocol note
+POST /label-sets/{id}/labels      append-only
+POST /label-sets/{id}/freeze      closes the set; labels immutable after
+POST /eval/run                    harness: label set x job -> eval_runs rows
+GET  /eval/runs                   every number with its n and interval
+```
+
+**Job execution.** Long-running inference goes to a worker process, not the
+request thread. Queue is the `jobs` table with `status` transitions and a
+`FOR UPDATE SKIP LOCKED` claim loop. No Celery, no Redis. The point is that it
+runs on one machine.
+
+**Gating is server-side.** `/matches/{id}/analytics` joins every computed rate
+against `claim_gates` and returns either a value with its interval, or a
+`{gated: true, have: n, need: m}` object. The frontend cannot accidentally render
+an ungated claim because the API never sends one.
+
+**Model layer.** `engines/` wraps torch.hub loading behind one interface so
+SegFormer++, WASB, and TrackNet are swappable by config, which is what makes the
+comparison arm cheap.
+
+---
+
+## 8. The labeling tool
+
+Its own section because it is the keystone and the most transferable thing here.
+
+**Problem it solves.** Every risk table across these specs predicts the same
+failure: labeling is boring, it gets deferred, and the project ends with no
+numbers. Knollwood solved the identical problem by inverting the review queue to
+the right grain and making each decision two keystrokes, which produced 5,482
+decisions.
+
+**Design.**
+- Keyboard-driven frame stepper. `J`/`L` scrub, `K` mark boundary, `space` play,
+  `A` flag ambiguous, `1`/`2` stroke side. No mouse in the hot path.
+- One label set per target type, with its protocol note recorded at creation.
+- **Label before viewing model output.** The UI does not render predictions while
+  a set is open. Reviewing output and marking it right or wrong anchors to the
+  model and inflates accuracy.
+- Append-only. Freezing a set makes it immutable and is the precondition for
+  running the harness against it.
+- Progress bar shows distance to each `claim_gates` threshold, so the labeler
+  can see exactly how many more boundaries unlock a claim.
+
+**Throughput target.** Rally boundaries at 150+/hour. 200 boundaries is therefore
+under two sessions, which is what makes Phase 5 survivable.
+
+---
+
+## 9. Frontend surfaces
+
+Next.js / TypeScript / Tailwind. Supabase Auth (email plus OAuth), middleware
+guard on `/dashboard`.
+
+| Route | What it does |
+|---|---|
+| `/dashboard` | Recent matches, job status, corpus health |
+| `/dashboard/matches` | List, create, link players |
+| `/dashboard/matches/[id]` | Video player with trajectory overlay, rally timeline, bounce markers |
+| `/dashboard/matches/[id]/analytics` | Heatmap, rally length distribution, ball speed, placement splits, stroke splits. Every card shows n |
+| `/dashboard/players` | Player list and per-player aggregates |
+| `/dashboard/players/[id]` | Aggregate across matches, gated |
+| `/dashboard/compare` | Two players or matches side by side, same gating |
+| `/dashboard/label` | The labeling tool (§8) |
+| `/dashboard/evidence` | **Every number in the system, with n, interval, label set, and job config** |
+| `/dashboard/jobs` | Queue, wall clock, hardware, failures |
+| `/dashboard/settings` | Profile, model selection |
+
+**`/dashboard/evidence` is the differentiating surface.** One page listing every
+claim the product makes, its denominator, its interval, the label set it came
+from, and the model config that produced it. Reproduction numbers sit next to
+their published reference. Nothing else in this space has this page.
+
+**Gated cards render as progress, not as findings.** "Backhand placement: 47 of
+150 labels needed." Same pattern as the retention loop in the original spec, now
+pointed at the analyst.
+
+**Design non-goals for v0:** animation, theming, dark mode, onboarding. Credible,
+not impressive.
+
+---
+
+## 10. Feature surface
+
+### Grounded, ships in v0
+
+| Feature | Built or borrowed | Number attached |
+|---|---|---|
+| Ball detection and 2D tracking | borrowed | reproduction fidelity vs published |
+| 3D trajectory and spin uplift | borrowed | qualitative in v0 |
+| Table calibration | borrowed | homography unit-tested |
+| Rally segmentation | **built** | boundary recall, precision, median offset |
+| Bounce detection, table coordinates | **built** | gated on bounce label set |
+| Shot-density heatmap | **built** | inherits bounce accuracy; disclosed |
+| Rally length distribution | **built** | gated |
+| Ball speed distribution | **built** | gated |
+| Forehand/backhand classification | **built**, pose-based | stroke-side accuracy, gated at n=200 |
+| Player and match comparison | **built** | inherits, gated |
+| Job queue and cost reporting | **built** | wall clock, peak memory, hardware |
+| Labeling tool | **built** | throughput measured |
+| Evidence page | **built** | it is the numbers |
+
+### Deferred, with reasons
+
+| Feature | Why not v0 |
+|---|---|
+| Joint-level biomechanics | Not in UpliftingTableTennis. A second reproduction project |
+| Shot quality score, technique efficiency | Invented composites with nothing to validate against. Inference rendered as measurement |
+| Player similarity, head-to-head advice | Needs many matches per player. TTHQ has 14 across different players |
+| Longitudinal trends | Broadcast footage has no session continuity per player |
+| Real-time / live feedback | No live capture path, and the word does not appear until FPS is measured |
+| Spin surfaced to the user | Uplift produces it; no ground truth to check it against |
+
+---
+
+## 11. Evaluation
+
+Every number lands in `eval_runs` with a denominator and a Wilson interval.
+
+**1. Reproduction fidelity (no labeling).** SegFormer++ on the TTHQ test split
+versus the paper's reported figures, same metric, same split. Read the split size
+from the repo; do not estimate it. Report measured, published, gap, and exact
+config. A large gap is ambiguous between your bug and their claim; report it, do
+not assert theirs is wrong.
+
+**2. Rally segmentation (labeling).** 200+ boundaries across 3+ videos. Recall,
+precision, median boundary offset in frames. The only fully original number.
+
+**3. Deployment cost (no labeling).** 5+ videos end to end. Wall clock, peak
+memory, dollar cost, detector FPS. Median and range, never one number. Hardware
+stated explicitly.
+
+**4. Stroke-side accuracy (labeling, v1).** 200+ labeled strokes. Two-class with
+genuine boundary ambiguity, so log ambiguous rather than forcing a call.
+
+**Not measured in v0:** bounce localization error in metric coordinates, and
+spin. Both need ground truth that does not exist yet. Until it does, the heatmap
+and placement stats carry a visible disclaimer and none of it reaches the resume.
+
+---
+
+## 12. Tests
+
+Target 60 to 80 at this surface area. `pytest -q` output in the README.
+
+Priority order is by what produces a number.
+
+1. **Wilson implementation** against hand-computed values.
+2. **Claim gating.** A rate below `min_n` returns the gated shape from the API.
+   Property test: no endpoint can emit a rate without a denominator.
+3. **Homography and coordinate projection.** Synthetic table, known
+   correspondences, assert metres. A silent bug corrupts every spatial number and
+   the heatmap, and nothing looks wrong.
+4. **Heatmap binning.** Known coordinates land in known cells; off-table bounces
+   excluded, not clamped.
+5. **Rally boundaries** on constructed sequences: no rally, one continuous rally,
+   adjacent rallies with no gap.
+6. **Bounce detection** on synthetic parabolas with known inflection points.
+7. **Label set immutability.** Writes after freeze are rejected.
+8. **Contamination guard.** A video flagged `in_tthq_split = 'train'` cannot enter
+   an eval run.
+9. **Job state machine.** Valid transitions only; crashed workers release claims.
+10. **Stroke classifier** on synthetic keypoint sequences, including the
+    facing-away left/right swap case.
+11. Route contracts, auth, and RLS policy tests.
+
+None of these test the borrowed detector. Deliberate.
+
+---
+
+## 13. Phases
+
+**Phase 0: unblock.** TTHQ fetchability via `video_list.txt`. torch.hub install.
+Hardware confirmed. `.gitignore`, both `.env.example` files.
+*Exit: pipeline runs on one clip and renders an overlay.*
+
+**Phase 1: foundation.** Supabase project, full schema, RLS, auth, job table and
+worker loop, `fetch.py`, corpus manifest.
+*Exit: `python fetch.py` rebuilds the corpus; a job runs end to end and writes rows.*
+
+**Phase 2: pipeline.** Detection, calibration, uplift, bounce detection, rally
+segmentation. Tests 3, 5, 6, 9.
+*Exit: a video produces rallies, bounces in table coordinates, and 3D trajectories.*
+
+**Phase 3: labeling tool.** §8, plus label set freeze and gating tests.
+*Exit: 200 rally boundaries labeled at 150+/hour, set frozen.*
+
+**Phase 4: measurement.** Harness, `eval_runs`, evidence page. Numbers 1, 2, 3.
+*Exit: three numbers exist with intervals. This alone clears Part 2.*
+
+**Phase 5: analytics and frontend.** Remaining dashboard surfaces, heatmap,
+distributions, compare, stroke classification.
+*Exit: a stranger loads a match and sees gated analytics.*
+
+**Phase 6: publish.** README to Part 1, demo GIF, acknowledgements, limitations,
+architecture decision, test count. Part 3 checklist.
+*Exit: fresh clone by a stranger in five minutes.*
+
+**Phase 4 is the checkpoint.** Phase 3 before Phase 4 is deliberate and is the
+one ordering decision worth defending: labeling is the only irreplaceable work,
+and scheduling it before the enjoyable frontend work is how it gets done.
+
+---
+
+## 14. Demo and publication
+
+Part 1 requires a demo GIF above the fold; Part 1 rules forbid committing
+third-party video. Broadcast-only means all evaluation footage is third-party.
+
+**Resolution:** short annotated broadcast clip, unlisted, transformative-use
+exposure accepted knowingly. There is no duration safe harbor in US copyright law
+and this document does not claim one. Cheaper alternative remains available: 30
+seconds of self-filmed footage removes the question entirely.
+
+**Public repo or this is not a portfolio piece.** Part 5 identifies the problem
+as visibility, and Part 3's boxes for repo topics and profile pinning cannot be
+checked on a private repo.
+
+---
+
+## 15. Risks
+
+Time box: August window at daily intensity, hard checkpoint at semester start.
+
+| Risk | Mitigation |
+|---|---|
+| Scale absorbs the window and no numbers exist | Phase 4 before Phase 5. Frontend polish is last on purpose |
+| Phase 3 labeling stalls | It is a product surface with a throughput target, not a chore. 200 boundaries is under two sessions at 150/hr |
+| Generated code volume without comprehension | Tests are the check. 60 to 80 assertions on code you can explain. Interview risk is real: you will be asked to explain any file |
+| Install eats the window | SegFormer++ or WASB only. Timebox install to 3 hours; failure is the writeup |
+| TTHQ links rotted | Verify first. Go/no-go zero, outside your control |
+| Reproduction misses published numbers | Report gap and config. Do not assert theirs is wrong |
+| Reads as derivative | Accepted. Edge is measurement in the schema, the labeling surface, the evidence page, reproduction fidelity, and commodity hardware |
+| Competes with the SEC plan | SEC Phase 2 labeling is irreplaceable and does not get displaced |
+| Demo rights question | See §14 |
+
+---
+
+## 16. Open items
+
+- [ ] Does this supersede the line judge resume block? Same bounce localization,
+      same homography. If yes, those `[FILL]` bullets get **deleted**, not filled
+- [ ] What hardware, specifically. Determines whether number three is
+      interesting or embarrassing
+- [ ] TTHQ test split size, read from the repo
+- [ ] Confirm `tracknet_tennis.pt` is genuinely tennis-trained before using the
+      domain-mismatch contrast anywhere
+- [ ] ProVision footage list checked against `video_list.txt` for train-split
+      overlap. Not asserted until checked
+- [ ] `PROJECT-STANDARDS.md` Part 4 is stale: USATT listed as "Recommended next"
+      after rejection, RAG entry predates the SEC plan, this project absent

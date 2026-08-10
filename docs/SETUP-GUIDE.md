@@ -1,0 +1,323 @@
+# Setup Guide
+
+Companion to `TT-PLATFORM-SPEC.md`. Follow in order. Step 0 is a gate: if it
+fails, stop and do not build anything else.
+
+---
+
+## Step 0: Go/no-go (do this first, ~1 hour)
+
+Three checks. All three must pass before any scaffold exists. Two of them are
+outside your control, which is exactly why they go first.
+
+### 0.1 Hardware
+
+```bash
+nvidia-smi          # note GPU model and VRAM
+python3 --version   # need 3.12.x
+node --version      # need 20+
+ffmpeg -version
+```
+
+Record the GPU model. It becomes the `hardware` field on every job row and the
+denominator of the deployment-cost claim. No GPU means CPU inference, which is
+slow but not disqualifying; it changes the cost number from interesting to
+merely honest.
+
+### 0.2 torch.hub loads without mmcv
+
+```bash
+mkdir -p ~/tt-probe && cd ~/tt-probe
+python3 -m venv .venv && source .venv/bin/activate
+pip install torch==2.6.0 torchvision==0.21.0 torchaudio==2.6.0 \
+  --extra-index-url https://download.pytorch.org/whl/cu124
+pip install opencv-python numpy
+```
+
+Then read the **ball detection tutorial** in `github.com/KieDani/UpliftingTableTennis`
+and load `segformerpp_b0` exactly as documented there. Do not trust a hub
+signature from memory, including mine. Load the smallest variant first; if b0
+works, b2 is a config change.
+
+**Timebox this to 3 hours.** If the install fights you, that failure is a
+legitimate writeup and the project ends there. Never `pip install mmcv`.
+
+### 0.3 TTHQ videos still fetchable
+
+Open `video_list.txt` in the repo. Pick three entries, try to fetch them, and
+follow the repo's ffmpeg processing instructions.
+
+```bash
+pip install yt-dlp
+# attempt the three entries per the repo's documented method
+```
+
+YouTube-sourced datasets rot. If a meaningful share of the list is dead, the
+evaluation corpus is gone and the reproduction number with it. Find out now.
+
+**Record which entries resolve.** That list becomes your corpus manifest.
+
+> Gate: overlay renders on one clip, and enough of `video_list.txt` resolves to
+> assemble a test split. Proceed only if both hold.
+
+---
+
+## Step 1: Accounts (~20 min)
+
+| Service | Tier | What you need from it |
+|---|---|---|
+| **Supabase** | Free | Project URL, anon key, service role key, direct `DATABASE_URL` |
+| **GitHub** | Free | Public repo |
+| **Vercel** | Hobby | Connect to the repo later, in Phase 5 |
+
+Nothing else. No RunPod, no Redis, no Docker registry, no error tracking. The
+backend runs on your machine for the entire build; that is the claim, not a
+limitation.
+
+**Supabase free tier pauses after 7 days idle.** That is what killed the RAG
+project's database. Touch it weekly or accept re-provisioning.
+
+---
+
+## Step 2: Repo scaffold (~30 min)
+
+```bash
+mkdir tt-platform && cd tt-platform && git init
+```
+
+```
+tt-platform/
+├── .github/workflows/test.yml
+├── .gitignore
+├── README.md
+├── CLAUDE.md
+├── docs/
+│   ├── TT-PLATFORM-SPEC.md
+│   └── PROJECT-STANDARDS.md
+├── backend/
+│   ├── .env.example
+│   ├── requirements.txt
+│   ├── pytest.ini
+│   ├── migrations/
+│   │   └── 0001_init.sql
+│   ├── scripts/
+│   │   └── fetch.py
+│   ├── src/
+│   │   ├── api/
+│   │   │   ├── main.py
+│   │   │   ├── db.py
+│   │   │   ├── routes/
+│   │   │   └── services/
+│   │   ├── engines/      # torch.hub wrappers, swappable by config
+│   │   ├── worker/       # job claim loop
+│   │   └── eval/         # wilson.py, harness.py
+│   └── tests/
+└── frontend/
+    ├── .env.example
+    └── src/
+```
+
+### `.gitignore` (root)
+
+```gitignore
+# secrets
+.env
+.env.local
+*.pem
+
+# data layer: never commit media, frames, or weights
+data/
+*.mp4
+*.mov
+*.mkv
+frames/
+checkpoints/
+*.pt
+*.pth
+outputs/
+
+# python
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+
+# node
+node_modules/
+.next/
+```
+
+Commit this **before** the first file that could touch data. A secret in git
+history is a rewrite; a secret never committed is nothing.
+
+---
+
+## Step 3: Supabase (~40 min)
+
+1. Create a project. Region close to you. Save the database password.
+2. Copy `§6` of the spec into `backend/migrations/0001_init.sql` verbatim.
+3. Run it in the SQL editor, or via the CLI:
+
+```bash
+npm install -g supabase
+supabase init
+supabase link --project-ref <ref>
+supabase db push
+```
+
+4. **Add RLS policies** in `0002_rls.sql`. The spec states the intent; write the
+   policies explicitly. Minimum:
+
+```sql
+alter table profiles      enable row level security;
+alter table players       enable row level security;
+alter table matches       enable row level security;
+alter table videos        enable row level security;
+alter table label_sets    enable row level security;
+alter table labels        enable row level security;
+alter table eval_runs     enable row level security;
+alter table claim_gates   enable row level security;
+
+-- owners read/write their own rows
+create policy "own profile" on profiles
+  for all using (auth.uid() = id);
+
+create policy "own matches" on matches
+  for all using (auth.uid() = created_by);
+
+-- numbers are readable by all, writable only by the harness
+create policy "eval readable" on eval_runs
+  for select using (auth.role() = 'authenticated');
+-- no insert/update policy: service role bypasses RLS, the UI cannot write
+create policy "gates readable" on claim_gates
+  for select using (auth.role() = 'authenticated');
+```
+
+The absence of a write policy on `eval_runs` is deliberate. Numbers cannot be
+edited from the UI, only produced by the harness running under the service role.
+
+5. Keys: Settings → API. Three values.
+   - `anon` key → frontend, safe in the browser bundle
+   - `service_role` key → backend only, **never** in anything `NEXT_PUBLIC_`
+   - Direct `DATABASE_URL` → the worker, for `FOR UPDATE SKIP LOCKED`
+
+---
+
+## Step 4: Environment files
+
+`backend/.env.example` (commit this; never commit `.env`):
+
+```bash
+SUPABASE_URL=https://xxxx.supabase.co
+SUPABASE_SERVICE_ROLE_KEY=
+DATABASE_URL=postgresql://postgres:[password]@db.xxxx.supabase.co:5432/postgres
+MODEL_CACHE_DIR=./checkpoints
+MODEL_NAME=segformerpp_b0
+HARDWARE_LABEL="RTX 4070 Laptop, 8GB"
+```
+
+`frontend/.env.example`:
+
+```bash
+NEXT_PUBLIC_SUPABASE_URL=https://xxxx.supabase.co
+NEXT_PUBLIC_SUPABASE_ANON_KEY=
+NEXT_PUBLIC_API_URL=http://localhost:8000
+```
+
+`HARDWARE_LABEL` is not decoration. It is stamped on every job row and it is
+what makes the latency claim reportable.
+
+---
+
+## Step 5: Backend local (~30 min)
+
+```bash
+cd backend
+python3 -m venv .venv && source .venv/bin/activate
+pip install fastapi uvicorn psycopg[binary] pydantic-settings python-dotenv \
+  torch==2.6.0 torchvision==0.21.0 torchaudio==2.6.0 \
+  --extra-index-url https://download.pytorch.org/whl/cu124
+pip install opencv-python numpy scipy pytest
+pip freeze > requirements.txt
+```
+
+Two processes, run in separate terminals:
+
+```bash
+uvicorn src.api.main:app --reload --port 8000   # API
+python -m src.worker.loop                        # job worker
+```
+
+The worker is separate on purpose. Inference takes minutes and must never block
+a request thread.
+
+---
+
+## Step 6: Frontend local (~20 min)
+
+```bash
+npx create-next-app@latest frontend --typescript --tailwind --app --eslint
+cd frontend
+npm install @supabase/supabase-js @supabase/ssr recharts
+npm run dev
+```
+
+Recharts covers the heatmap and distributions. Nothing else is needed for v0;
+animation and theming are explicit non-goals.
+
+---
+
+## Step 7: CI (~10 min)
+
+`.github/workflows/test.yml`:
+
+```yaml
+name: tests
+on: [push, pull_request]
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install -r backend/requirements-ci.txt
+      - run: cd backend && pytest -q
+```
+
+Keep a `requirements-ci.txt` without torch. CI runs the logic tests (Wilson,
+gating, homography, binning, state machine) and should not download a GPU stack.
+That split is what keeps CI under a minute.
+
+---
+
+## Step 8: Remote
+
+- **GitHub:** create the repo public. Fill in description and topics; those show
+  in profile cards and are Part 3 checklist items.
+- **Vercel:** wait until Phase 5. Connecting it now gives you a deploy of an
+  empty dashboard.
+- **Backend hosting:** not yet, and possibly never. Running locally is the claim.
+  If you need it reachable for the demo, Railway or Render at ~$5/month, or a
+  Cloudflare tunnel for free.
+
+---
+
+## Step 9: Verify before handing to Claude Code
+
+```bash
+# fresh clone into a clean directory, per Part 3
+cd /tmp && git clone <your-repo> verify && cd verify
+```
+
+- [ ] `.gitignore` committed before any data touched the tree
+- [ ] No `.env` in `git log --all --full-history -- '*.env'`
+- [ ] Both `.env.example` files present
+- [ ] `0001_init.sql` and `0002_rls.sql` applied; tables visible in Supabase
+- [ ] `pytest -q` runs (zero tests is fine at this point; the command must work)
+- [ ] API starts, worker starts, frontend starts
+- [ ] Step 0 gate passed and its results written into `docs/PHASE0-RESULTS.md`
+
+That last one matters. Phase 0 produces your first real numbers (which model
+loaded, how long it took, how many `video_list.txt` entries resolved). Write
+them down when you have them, not later from memory.
