@@ -272,12 +272,29 @@ what makes the latency claim reportable.
 ```bash
 cd backend
 python3 -m venv .venv && source .venv/bin/activate
-pip install fastapi uvicorn psycopg[binary] pydantic-settings python-dotenv \
-  torch==2.6.0 torchvision==0.21.0 torchaudio==2.6.0 \
-  --extra-index-url https://download.pytorch.org/whl/cu124
-pip install opencv-python numpy scipy pytest
+
+# Torch first, from the CUDA index only. See the note below.
+pip install torch==2.6.0 torchvision==0.21.0 torchaudio==2.6.0 \
+  --index-url https://download.pytorch.org/whl/cu124
+
+# Everything else from PyPI, which is where these actually live.
+pip install fastapi uvicorn "psycopg[binary]" pydantic-settings python-dotenv \
+  opencv-python numpy scipy pytest certifi
 pip freeze > requirements.txt
 ```
+
+**Why this is two commands, not one.** Step 0.2 explains why torch must come
+from `--index-url` rather than `--extra-index-url`: the extra form lets pip
+prefer the CPU only Windows wheel from PyPI and installs a torch that never sees
+the GPU. But `--index-url` restricts pip to that one index for the whole command,
+and fastapi, uvicorn, psycopg and the rest are not published there, so a single
+combined command fails to resolve them. Splitting the install is the fix. Verify
+with `python -c "import torch; print(torch.__version__, torch.cuda.is_available())"`,
+which must print a `+cu124` suffix and `True`.
+
+`certifi` is in the second list because `torch.hub` downloads model weights over
+HTTPS and Python on Windows may have no CA bundle to verify them with. See
+`docs/PHASE0-RESULTS.md` for the failure this prevents.
 
 Two processes, run in separate terminals:
 

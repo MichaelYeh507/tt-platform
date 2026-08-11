@@ -51,10 +51,27 @@ makes it worth reading.
 |---|---|---|
 | Models trained on professional broadcast | **False** | TTHQ spans professional, semi-professional, and amateur, sourced from YouTube |
 | Amateur-footage degradation as headline | **Cut** | Requires self-filmed phone footage. Not committed to |
-| WTT as evaluation corpus | **Cut** | Absorbed from ProVision's setup unexamined. TTHQ is YouTube-sourced; WTT clips risk landing in TTHQ's train split |
+| WTT as evaluation corpus | **Cut** | Absorbed from ProVision's setup unexamined. TTHQ is YouTube-sourced; WTT clips risk landing in TTHQ's **test** split. See the correction below |
 | Player-facing framing | **Cut** | No user in a broadcast-only corpus |
 | Four-feature minimal surface | **Reversed 2026-08-10** | See §2 |
 | Ground truth before features | **Reversed 2026-08-10** | Owner's call. Mitigated by making labeling a product surface rather than a chore (§8) |
+
+**Correction, 2026-08-10, from the Phase 0.5 split recovery.** The row above
+originally said WTT footage risks landing in TTHQ's *train* split. The risk runs
+the other way and is worse. The held out videos are `[1, 3, 10]`, which are
+entries 01, 03 and 10 of `video_list.txt`, and all three are WTT or ITTF
+broadcasts:
+
+| Split video | Source |
+|---|---|
+| 01 | FAN Zhendong / WANG Chuqin vs BOLL / FRANZISKA, ITTF Worlds 2021 |
+| 03 | Pistej/Kukulkova vs Coton/Lutz, WTT Feeder Havirov 2025 |
+| 10 | Chen Xingtong vs Annett Kaufmann, ITTF Worlds 2025 |
+
+So arbitrary WTT footage risks overlapping the **evaluation** set, not the
+training set, and an overlap there inflates a published comparison rather than
+merely reusing training data. Cutting WTT as an evaluation corpus remains
+correct, and the guard is now enforceable because the three video ids are known.
 
 ---
 
@@ -355,6 +372,27 @@ and writes rows it created, plus rows on matches shared with it. `eval_runs` and
 `claim_gates` are readable by all authenticated users and writable only by the
 harness service role, so numbers cannot be edited from the UI.
 
+**Known limitation: `videos.in_tthq_split` cannot express the real split.**
+Recorded in Phase 0.5, unresolved. The column holds one value per video, but
+TTHQ splits videos 01, 03 and 10 at frame level: all three are held out from
+training, and their annotated frames are then divided between val and test by a
+`RandomState(0)` shuffle in `balldetection/dataset.py`. The same video is
+therefore both val and test.
+
+Two readings, and they are different requirements:
+
+- **Contamination guard**, which is what the column comment says. Train versus
+  held out is the only distinction that matters, videos 01, 03 and 10 are
+  `test`, the other 16 annotated videos are `train`, and the column works as
+  written.
+- **Reconstructing the paper's exact test set**, which reproduction fidelity
+  needs. A per video field cannot do this. Frame level membership has to live
+  somewhere else.
+
+The schema is deliberately unchanged pending that decision. Until it is made,
+the split is reconstructed in code from the upstream loader, by
+`backend/scripts/tthq_split.py`, which does not read this column.
+
 ---
 
 ## 7. Backend architecture
@@ -613,7 +651,13 @@ Time box: August window at daily intensity, hard checkpoint at semester start.
       same homography. If yes, those `[FILL]` bullets get **deleted**, not filled
 - [ ] What hardware, specifically. Determines whether number three is
       interesting or embarrassing
-- [ ] TTHQ test split size, read from the repo
+- [x] TTHQ test split size, read from the repo. **743 frames** under the
+      published evaluation protocol: videos `[1, 3, 10]` held out,
+      `RandomState(0)` shuffle, second half, `use_invisible=False`. Composition
+      is 461 from video 01, 85 from 03, 197 from 10, with zero val overlap. The
+      training default `use_invisible=True` gives 778 instead, so the flag is
+      part of the answer. Recovered in Phase 0.5 from
+      `balldetection/dataset.py`, reconstructed by `backend/scripts/tthq_split.py`
 - [ ] Confirm `tracknet_tennis.pt` is genuinely tennis-trained before using the
       domain-mismatch contrast anywhere
 - [ ] ProVision footage list checked against `video_list.txt` for train-split
