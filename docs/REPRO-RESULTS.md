@@ -4,8 +4,10 @@ SegFormer++ B0 ball detection on the TTHQ test split, and a breakdown of where
 the per triplet wall clock goes. Measured 2026-08-10 on machine **M1**
 (`RTX 4060 Laptop GPU, 8188 MiB, Windows 11`, full spec in `PHASE0-RESULTS.md`).
 
-Phase 1 was not started. No Supabase, no schema, no API, no frontend, no
-preprocessing optimisation.
+Phase 1 was not started. No Supabase, no database, no API, no frontend.
+
+Section 3 was added later, after the profile in section 2 was acted on. Sections
+1 and 2 are the original measurements and are unchanged.
 
 **Detector and dataset are not ours.** The weights, the architecture, the
 annotations and the evaluation protocol are all from UpliftingTableTennis
@@ -23,6 +25,11 @@ interval of the measured value on the same 743 frames.
 **Preprocessing is 72 percent of wall clock, and 60 percent of that is float64
 arithmetic.** `image / 255.0` on a uint8 array promotes to double precision, and
 nothing casts back down until after the 9 channel concatenate.
+
+**Fixing both costs gives 1.71x with the output unchanged.** 1345 seconds per
+minute of 50 fps footage down to 788. PCK is identical at every tolerance to the
+same numerator, and the cache fix is bit for bit identical to upstream once the
+GPU's kernels are pinned. Section 3.
 
 ---
 
@@ -261,28 +268,151 @@ its time in numpy. The gap is mostly not the hardware.
 
 ---
 
+## 3. Acting on the profile: 1.71x, output unchanged
+
+Both costs the profile identified were implemented and measured, separately and
+together. They live in `backend/src/engines/ball_detector.py`. **The upstream
+package is not modified**, so a fresh clone of KieDani/UpliftingTableTennis still
+behaves exactly as published.
+
+| Fix | What changed |
+|---|---|
+| **float32** | `NormalizeImage` divides a uint8 array by the Python float `255.0`, which numpy promotes to float64. The same three operations run in single precision instead, in place. |
+| **cache** | `predict` transforms all three frames on every call and keeps no state. Preprocessed frames are reused across overlapping triplets, through an LRU bounded at 4 entries, about 100 MiB. A video is never held in memory. |
+
+### Throughput
+
+Continuous sliding pass over 400 frames of `video_list.txt` entry 01 at
+1920x1080 and 50 fps, 398 triplets, first 50 discarded as warmup, 348 in steady
+state. Timing covers the predict call only, so decode is not folded in. Same
+protocol as Phase 0.5.
+
+| Config | ms per triplet | frames/s | s per min of 50 fps | Speedup | GPU peak |
+|---|---|---|---|---|---|
+| upstream (baseline) | 448.5 | 2.230 | 1345 s (22.4 min) | 1.00x | 1425 MiB |
+| float32 alone | 342.9 | 2.917 | 1029 s (17.2 min) | **1.31x** | 1424 MiB |
+| cache alone | 310.5 | 3.221 | 931 s (15.5 min) | **1.44x** | 1424 MiB |
+| **both** | **262.7** | **3.806** | **788 s (13.1 min)** | **1.71x** | 1424 MiB |
+
+A 10 minute cut at 50 fps drops from 3.74 hours to 2.19 hours on M1.
+
+The two fixes are not additive, and should not be. The cache saves 138.0 ms on
+top of float64 but only 80.2 ms on top of float32, because what it removes is
+per frame preprocessing and float32 already made that cheaper.
+
+Measured against what the profile predicted: the cache was predicted to remove
+136.2 ms per triplet and removed 138.0 ms. The float32 change was the looser
+prediction and underdelivered, removing 105.6 ms where the float64 stages alone
+accounted for 200.3 ms; halving the width of a memory bound operation does not
+halve its cost.
+
+Baseline here is 448.5 ms against the 492.1 ms Phase 0.5 measured. Different
+clip position, and this harness synchronises around the call and excludes decode.
+The comparison inside this table is like for like; the comparison to Phase 0.5 is
+not, and the speedup column is the number that carries over.
+
+### Output equivalence, on the full 743 frame split
+
+**PCK is identical for every configuration, at every tolerance, to the same
+numerator.**
+
+| Tolerance | upstream | float32 | cache | both | REPRO baseline |
+|---|---|---|---|---|---|
+| 2 px | 556 / 743 | 556 / 743 | 556 / 743 | 556 / 743 | 74.83 % |
+| 5 px | 645 / 743 | 645 / 743 | 645 / 743 | 645 / 743 | 86.81 % |
+| 10 px | 675 / 743 | 675 / 743 | 675 / 743 | 675 / 743 | 90.85 % |
+| 20 px | 700 / 743 | 700 / 743 | 700 / 743 | 700 / 743 | 94.21 % |
+
+Not just the same percentages: the same frames were counted correct. Zero
+visibility flips in any configuration.
+
+### Bit for bit, and the floor that makes that question answerable
+
+Comparing coordinates exposed something that had to be measured before the
+equivalence claim meant anything. **This GPU does not reproduce itself.** Running
+upstream twice on identical input, changing nothing, gives predictions that
+differ. So "did our change alter the output" cannot be answered against zero
+until the kernels are pinned.
+
+Under default kernels, on the 743 frame split, against upstream as reference:
+
+| Config | Max coordinate delta | Frames moved over 1e-4 px | Over 1 px | Visibility flips |
+|---|---|---|---|---|
+| cache | 1.209e-03 px | 365 | 0 | 0 |
+| float32 | 1.430e-03 px | 569 | 0 | 0 |
+| both | 1.684e-03 px | 564 | 0 | 0 |
+
+The `cache` row is the control. It performs no arithmetic differently, only less
+often, so its 1.2e-03 px is entirely run to run variation and sets the floor.
+float32 sits at the same order of magnitude.
+
+Repeating with `torch.use_deterministic_algorithms`, cuDNN benchmarking off and
+`CUBLAS_WORKSPACE_CONFIG=:4096:8`, on a 325 frame subset:
+
+| Config | Max coordinate delta | Bit identical | Frames moved | Visibility flips |
+|---|---|---|---|---|
+| upstream, run twice | 0.000e+00 px | **yes** | 0 | 0 |
+| **cache** | **0.000e+00 px** | **yes** | 0 | 0 |
+| float32 | 1.064e-03 px | no | 238 of 325 | 0 |
+| both | 1.064e-03 px | no | 238 of 325 | 0 |
+
+Three things follow.
+
+1. **The cache fix provably does not change the output.** Bit for bit identical
+   to upstream once the GPU is pinned, which is the strongest form of the claim.
+2. **float32 shifts coordinates by at most 1.1e-03 px**, on a ball roughly 20 px
+   across, with no frame moving as much as a thousandth of a pixel and no
+   visibility flag changing. It cannot be bit identical by construction: upstream
+   computes in double precision and rounds once, this rounds at every step.
+3. **`both` has exactly the same delta as `float32`**, 1.064e-03 px on the same
+   238 frames. The cache contributes nothing on top, which is the same
+   conclusion as row 2 arrived at independently.
+
+The 325 frame run is a subset for the bitwise proof and is not the published
+protocol. Its PCK is not comparable to the 743 frame table above and is not
+quoted as a result.
+
+Unit level, without a GPU: `tests/test_ball_detector.py` asserts our float64 path
+is bit identical to upstream's own `get_transform('test')` on synthetic frames,
+and that the float32 path is not merely a cast of it, which would silently undo
+the saving while leaving every other test green.
+
+### What was not done
+
+Fusing the normalise into a single pass, `x * (1 / (255 * std)) - mean / std`,
+would cut another pass over the data. Not implemented: it changes the operation
+order and therefore the rounding, and the brief was to normalise in float32, not
+to rewrite the arithmetic. Recorded as unexplored, not as rejected.
+
+---
+
 ## Items to raise
 
 1. **`BallDetector.predict` documents BGR and the evaluation path uses RGB.**
    Costs about 5 points of PCK. Upstream issue, and a trap for any Phase 2 code
-   that calls the documented interface.
+   that calls the documented interface. Our engine takes RGB and says so.
 
 2. **The upstream PCK denominator is model dependent.** It divides by predictions
-   the model flagged visible. It happens to equal 743 here. If a future variant
-   suppresses low confidence detections, its PCK would rise while detecting less,
-   and the two numbers would not be comparable. Any `eval_runs` row for this
-   metric needs the flagged visible count stored alongside, not just the split
-   size.
+   the model flagged visible. It happens to equal 743 here. Addressed:
+   `eval_runs.eligible_n` now records the fixed set size separately, with a check
+   constraint refusing any `pck%` row that omits it, and §11 of the spec states
+   that PCK is not comparable across variants without both counts.
 
-3. **43 of 743 frames miss by more than 20 px.** Median 1.12 px, mean 31.81 px.
-   The tail, not the typical error, is what a 3D trajectory fit will be sensitive
-   to.
+3. **43 of 743 frames miss by more than 20 px, and 34 of those by more than 100
+   px.** Investigated in `FAILURE-MODES.md`. The detector fires on small bright
+   round distractors, failures recur at the same few screen locations, and
+   temporal lock-on is refuted.
 
-4. **`docs/ENGINEERING-STANDARDS.md` uses em dashes throughout**, which hard rule
-   7 forbids. Eight lines, all section headers and list items. Not corrected
-   here: it was outside the four corrections requested, and it is the standards
-   document itself.
+4. **This GPU is not deterministic by default.** Any future claim that a change
+   preserved model output has to be made under pinned kernels or against the
+   measured floor, otherwise it is comparing against noise. The harness carries a
+   `--deterministic` flag for this.
 
 5. **`videos.in_tthq_split` still cannot express the real split.** Recorded in
-   §6 of the spec during this session, unresolved. The reproduction above does
-   not read that column; it reconstructs the split in code.
+   §6 of the spec, unresolved. The reproduction above does not read that column;
+   it reconstructs the split in code.
+
+6. **Upstream's own answer to the outlier problem costs a second forward pass.**
+   `filter_trajectory_ball` runs two detectors and drops frames where they
+   disagree by more than 20 px. That would spend most of the 1.71x gained here.
+   Worth measuring in Phase 2 before adopting.

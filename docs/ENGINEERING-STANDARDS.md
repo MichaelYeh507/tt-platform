@@ -7,16 +7,16 @@ Last updated: 2026-08-10
 
 ---
 
-## Part 1 — The README pattern
+## Part 1. The README pattern
 
 Apply in this order.
 
 ### Above the fold (the first screen, before any scrolling)
 
-1. **`# ProjectName`** — nothing else on that line.
+1. **`# ProjectName`**, nothing else on that line.
 2. **One italic sentence** saying what it does, centered. Not what it's built
    with. What it *does*, for whom.
-3. **Credential line if you have one** — award, live user count, publication.
+3. **Credential line if you have one**: award, live user count, publication.
    Centered. Skip entirely if you don't have one; a fake credential is worse
    than none.
 4. **Demo GIF.** Non-negotiable. The single highest-value element in the entire
@@ -25,10 +25,10 @@ Apply in this order.
 
 ### Body, in order
 
-5. **Links block** — live URL, video demo, slide deck. At least two.
+5. **Links block**: live URL, video demo, slide deck. At least two.
 6. **Tech stack as an image**, not a bullet list. A simple diagram beats a
    comma-separated list of logos.
-7. **Features** — written as outcomes ("scan a medication to get clear
+7. **Features**, written as outcomes ("scan a medication to get clear
    instructions"), not implementation notes ("uses OCR pipeline").
 8. **Attribution for anything borrowed**, at the top of the body and not in a
    footnote. Name the paper, the repo, and the authors. Credibility comes from
@@ -64,7 +64,7 @@ the project worth noticing at design time rather than at publish time.
 
 ---
 
-## Part 2 — What most repos skip
+## Part 2. What most repos skip
 
 Hackathon-grade repos structurally cannot do these, and that is where the
 differentiation lives.
@@ -92,7 +92,7 @@ automatically a differentiator. Verify per comparison rather than assuming.
 
 ---
 
-## Part 3 — Pre-publish checklist
+## Part 3. Pre-publish checklist
 
 Run before any repo goes public or onto the resume.
 
@@ -128,7 +128,7 @@ Run before any repo goes public or onto the resume.
 
 ---
 
-## Part 4 — Claims discipline
+## Part 4. Claims discipline
 
 - **No number without a denominator.** Any rate that reaches a README, a UI, a
   resume, or a conversation carries its n and an interval.

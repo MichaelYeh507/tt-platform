@@ -80,8 +80,43 @@ def video_dir() -> Path:
     return Path(raw)
 
 
+# The four configurations compared in the speedup table. `upstream` calls
+# `BallDetector.predict` unmodified and is the reference every other row is
+# checked against, so the reference is upstream's own code rather than our
+# reimplementation of it.
+ENGINES = {
+    "upstream": None,
+    # A second identical upstream run. Not redundant: it measures the floor of
+    # run to run variation on this GPU, so "did our change move the output" can
+    # be answered against something other than zero.
+    "upstream_repeat": None,
+    "float32": {"float32_normalize": True, "cache_frames": False},
+    "cache": {"float32_normalize": False, "cache_frames": True},
+    "both": {"float32_normalize": True, "cache_frames": True},
+}
+
+
+def build_predictor(name: str, model_name: str):
+    """Return (callable(triplet, keys) -> (x, y, vis), description)."""
+    if name in ("upstream", "upstream_repeat"):
+        detector = torch.hub.load(
+            REPO, "ball_detection", model_name=model_name, trust_repo=True
+        )
+
+        def predict(triplet, keys):
+            positions, _ = detector.predict([triplet])
+            return positions[0]
+
+        return predict, {"engine": "upstream BallDetector.predict"}
+
+    from src.engines.ball_detector import BallDetectorEngine
+
+    engine = BallDetectorEngine(model_name=model_name, **ENGINES[name])
+    return (lambda triplet, keys: engine.predict_triplet(triplet, keys)), engine.describe()
+
+
 def predict_over_video(
-    detector,
+    detector,  # callable(triplet, keys) -> (x, y, visibility)
     path: Path,
     samples: list[Sample],
     needed: set[int],
@@ -128,10 +163,11 @@ def predict_over_video(
         while next_pending < len(pending) and pending[next_pending] + 1 <= idx:
             centre = pending[next_pending]
             triplet = [cache[centre - 1], cache[centre], cache[centre + 1]]
+            keys = [(path.name, centre - 1), (path.name, centre), (path.name, centre + 1)]
             t1 = time.perf_counter()
-            positions, _ = detector.predict([triplet])
+            position = detector(triplet, keys)
             infer_s += time.perf_counter() - t1
-            results[centre] = positions[0]
+            results[centre] = position
             next_pending += 1
             if next_pending < len(pending):
                 keep_from = pending[next_pending] - 1
@@ -205,6 +241,27 @@ def score(preds: np.ndarray, gts: np.ndarray, pck_fn) -> dict:
     }
 
 
+def compare_to_reference(preds: np.ndarray, reference: np.ndarray) -> dict:
+    """How far a faster configuration moved the model's output.
+
+    A speedup that changes the output is not a speedup. The float64 to float32
+    change cannot be bit identical by construction, since upstream rounds once at
+    the end and the float32 path rounds at each step, so the question is whether
+    any prediction moved enough to matter. The cache change does no arithmetic
+    differently and must be bit identical.
+    """
+    delta = np.abs(preds[:, :2] - reference[:, :2])
+    per_frame = np.linalg.norm(preds[:, :2] - reference[:, :2], axis=1)
+    return {
+        "bit_identical": bool(np.array_equal(preds, reference)),
+        "max_abs_delta_px": float(delta.max()),
+        "median_abs_delta_px": float(np.median(delta)),
+        "frames_moved_over_1e4_px": int(np.sum(per_frame > 1e-4)),
+        "frames_moved_over_1px": int(np.sum(per_frame > 1.0)),
+        "visibility_flips": int(np.sum(preds[:, 2] != reference[:, 2])),
+    }
+
+
 def alignment_check(
     results: dict[int, np.ndarray], samples: list[Sample], all_annotations: dict
 ) -> dict:
@@ -246,6 +303,18 @@ def main() -> int:
     )
     parser.add_argument("--out", default=None, help="path for the JSON result")
     parser.add_argument(
+        "--engines",
+        default="upstream",
+        help="comma separated subset of " + ",".join(ENGINES),
+    )
+    parser.add_argument(
+        "--deterministic",
+        action="store_true",
+        help="pin cuDNN and cuBLAS to deterministic kernels. Slower, and only "
+        "for proving that a change did or did not alter the output, since by "
+        "default this GPU does not reproduce itself bit for bit",
+    )
+    parser.add_argument(
         "--limit",
         type=int,
         default=0,
@@ -264,13 +333,15 @@ def main() -> int:
             handle.flush()
 
     pck_fn = upstream_pck()
+    log(f"cuda: {torch.cuda.is_available()}")
 
-    t0 = time.perf_counter()
-    detector = torch.hub.load(
-        REPO, "ball_detection", model_name=args.model, trust_repo=True
-    )
-    log(f"loaded {args.model} in {time.perf_counter() - t0:.2f} s")
-    log(f"cuda: {torch.cuda.is_available()}, device: {detector.device}")
+    if args.deterministic:
+        # Must be set before the first cuBLAS handle is created.
+        os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
+        torch.backends.cudnn.benchmark = False
+        torch.backends.cudnn.deterministic = True
+        torch.use_deterministic_algorithms(True, warn_only=True)
+        log("deterministic kernels requested")
 
     test = build_split("test", use_invisible=False)
     if args.limit:
@@ -319,50 +390,88 @@ def main() -> int:
     gpu_name = torch.cuda.get_device_name(0) if torch.cuda.is_available() else "cpu"
     report["config"]["gpu"] = gpu_name
 
-    for channel_order in args.channel_orders.split(","):
-        channel_order = channel_order.strip()
-        log(f"\n=== channel order: {channel_order} ===")
-        results: dict[int, dict[int, np.ndarray]] = {}
-        run_start = time.perf_counter()
-        torch.cuda.reset_peak_memory_stats()
-        for video in sorted(by_video):
-            path = video_dir() / VIDEO_FILES[video]
-            results[video] = predict_over_video(
-                detector,
-                path,
-                by_video[video],
-                needed[video],
-                channel_order,
-                log,
-            )
+    reference_preds = None
+    gts = np.asarray([ground_truth(s) for s in test])
 
-        preds = np.asarray([results[s.video][s.frame] for s in test])
-        gts = np.asarray([ground_truth(s) for s in test])
-        summary = score(preds, gts, pck_fn)
-        summary["wall_clock_s"] = time.perf_counter() - run_start
-        summary["gpu_peak_allocated_mib"] = (
-            torch.cuda.max_memory_allocated() / 1024**2
-            if torch.cuda.is_available()
-            else None
-        )
-        if channel_order == "rgb":
-            summary["alignment"] = {
-                str(video): alignment_check(
-                    results[video], by_video[video], all_annotations
+    for engine_name in args.engines.split(","):
+        engine_name = engine_name.strip()
+        for channel_order in args.channel_orders.split(","):
+            channel_order = channel_order.strip()
+            run_key = (
+                channel_order
+                if engine_name == "upstream" and args.engines.strip() == "upstream"
+                else f"{engine_name}/{channel_order}"
+            )
+            log(f"\n=== engine: {engine_name}, channel order: {channel_order} ===")
+
+            t0 = time.perf_counter()
+            predict, description = build_predictor(engine_name, args.model)
+            log(f"loaded in {time.perf_counter() - t0:.2f} s: {description}")
+
+            results: dict[int, dict[int, np.ndarray]] = {}
+            run_start = time.perf_counter()
+            torch.cuda.reset_peak_memory_stats()
+            for video in sorted(by_video):
+                path = video_dir() / VIDEO_FILES[video]
+                results[video] = predict_over_video(
+                    predict,
+                    path,
+                    by_video[video],
+                    needed[video],
+                    channel_order,
+                    log,
                 )
-                for video in sorted(by_video)
-            }
-        report["runs"][channel_order] = summary
 
-        log(f"frames in split      : {summary['frames_in_split']}")
-        log(f"flagged visible      : {summary['flagged_visible']}")
-        log(f"median error         : {summary['median_error_px']:.2f} px")
-        for row in summary["rows"]:
-            log(
-                f"PCK @ {row['tolerance_px']:2d} px : {row['pck'] * 100:6.2f} %  "
-                f"({row['numerator']}/{row['denominator']}, "
-                f"95% CI [{row['ci_low'] * 100:.2f}, {row['ci_high'] * 100:.2f}])"
+            preds = np.asarray([results[s.video][s.frame] for s in test])
+            summary = score(preds, gts, pck_fn)
+            summary["engine"] = description
+            summary["wall_clock_s"] = time.perf_counter() - run_start
+            summary["gpu_peak_allocated_mib"] = (
+                torch.cuda.max_memory_allocated() / 1024**2
+                if torch.cuda.is_available()
+                else None
             )
+            # Per frame predictions, so a later configuration can be compared
+            # coordinate by coordinate rather than only on the aggregate.
+            summary["predictions"] = [
+                [s.video, s.frame, float(p[0]), float(p[1]), int(p[2])]
+                for s, p in zip(test, preds)
+            ]
+            if channel_order == "rgb" and engine_name == "upstream":
+                summary["alignment"] = {
+                    str(video): alignment_check(
+                        results[video], by_video[video], all_annotations
+                    )
+                    for video in sorted(by_video)
+                }
+
+            if reference_preds is None:
+                reference_preds = preds
+                summary["equivalence"] = {"is_reference": True}
+            else:
+                summary["equivalence"] = compare_to_reference(preds, reference_preds)
+
+            report["runs"][run_key] = summary
+
+            log(f"frames in split      : {summary['frames_in_split']}")
+            log(f"flagged visible      : {summary['flagged_visible']}")
+            log(f"median error         : {summary['median_error_px']:.2f} px")
+            for row in summary["rows"]:
+                log(
+                    f"PCK @ {row['tolerance_px']:2d} px : {row['pck'] * 100:6.2f} %  "
+                    f"({row['numerator']}/{row['denominator']}, "
+                    f"95% CI [{row['ci_low'] * 100:.2f}, {row['ci_high'] * 100:.2f}])"
+                )
+            eq = summary["equivalence"]
+            if not eq.get("is_reference"):
+                log(
+                    f"vs reference: max coord delta {eq['max_abs_delta_px']:.3e} px, "
+                    f"bit identical {eq['bit_identical']}, "
+                    f"frames moved over 1e-4 px {eq['frames_moved_over_1e4_px']}, "
+                    f"visibility flips {eq['visibility_flips']}"
+                )
+            del predict
+            torch.cuda.empty_cache()
 
     if args.out:
         Path(args.out).write_text(json.dumps(report, indent=2), encoding="utf-8")

@@ -341,17 +341,37 @@ create table eval_runs (
   metric        text not null,            -- recall, precision, accuracy, median_offset_frames
   stratum       text,                     -- null = pooled
   numerator     int,
-  denominator   int not null,
+  denominator   int not null,             -- what point_est was actually divided by
+  eligible_n    int,                      -- fixed set size, before any model-side filter
   point_est     numeric,
   ci_low        numeric,
   ci_high       numeric,
   ci_method     text not null default 'wilson',
   published_ref numeric,                  -- paper's reported value, where one exists
   run_at        timestamptz not null default now(),
-  config        jsonb not null default '{}'
+  config        jsonb not null default '{}',
+
+  -- The divisor can never exceed the set it was drawn from.
+  constraint denominator_within_eligible
+    check (eligible_n is null or denominator <= eligible_n),
+
+  -- A metric whose denominator the model itself chooses is uninterpretable
+  -- without the set size it chose from. PCK is one; there will be others.
+  constraint model_gated_metrics_need_eligible_n
+    check (metric not like 'pck%' or eligible_n is not null)
 );
 comment on table eval_runs is
   'Every number the UI can display lives here. No denominator, no row. No row, no claim.';
+comment on column eval_runs.denominator is
+  'The divisor that produced point_est and the Wilson interval. For a model-gated '
+  'metric this is smaller than eligible_n and MOVES WITH THE MODEL.';
+comment on column eval_runs.eligible_n is
+  'Items in the fixed evaluation set before the model got a say: split size, label '
+  'count, frames scored. Null only for metrics with no model-side filter, where it '
+  'equals denominator by definition. When it differs from denominator, the rate is '
+  'NOT comparable across model variants: a variant that suppresses low-confidence '
+  'detections scores higher while detecting less. Measured case in REPRO-RESULTS.md, '
+  'where upstream PCK divides by predictions the model flagged visible.';
 
 create table claim_gates (
   metric        text primary key,
@@ -525,6 +545,20 @@ not impressive.
 ## 11. Evaluation
 
 Every number lands in `eval_runs` with a denominator and a Wilson interval.
+
+**Two denominators, not one, wherever the model chooses its own.** Upstream PCK
+divides by the number of predictions the model flagged visible, not by the size
+of the test split. On `segformerpp_b0` those coincide at 743 of 743, so nothing
+is currently distorted, but they are different quantities and the coincidence is
+a property of one model on one split. A variant that suppressed low confidence
+detections would score a **higher** PCK while detecting **less**, because it
+would shrink its own denominator.
+
+So **PCK is not comparable across model variants unless both counts travel with
+it.** `eval_runs.denominator` holds the divisor that produced the estimate and
+`eval_runs.eligible_n` holds the fixed set size, with a check constraint that
+refuses a `pck%` row missing the second. Any comparison between variants that
+quotes PCK alone is reporting a rate and a filter as though they were one number.
 
 **1. Reproduction fidelity (no labeling).** SegFormer++ on the TTHQ test split
 versus the paper's reported figures, same metric, same split. Read the split size
