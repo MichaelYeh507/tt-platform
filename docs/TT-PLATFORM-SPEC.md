@@ -164,6 +164,12 @@ corpus from an empty directory.
 Postgres via Supabase. The measurement tables are the point; they are not an
 afterthought bolted onto an analytics schema.
 
+**As of Phase 1 the authoritative copy is `backend/migrations/`.** `0001_init.sql`
+is this section plus the frame set tables below; `0002_rls.sql` is the row level
+security. The DDL here is kept in step with them and `backend/tests/test_migrations.py`
+pins the parts that must not drift, but a disagreement is resolved in favour of
+the migration, because that is what actually runs.
+
 ```sql
 -- ============ identity and org ============
 -- auth.users is Supabase-managed.
@@ -210,11 +216,53 @@ create table videos (
   width           int,
   height          int,
   duration_s      numeric,
-  in_tthq_split   text check (in_tthq_split in ('train','test','none')),
+  in_tthq_split   text check (in_tthq_split in ('train','holdout','none')),
+  created_by      uuid references profiles(id),
+  -- provenance, written by fetch.py from the committed corpus manifest
+  manifest_key    text,
+  source_url      text,
+  fetch_params    jsonb not null default '{}',
+  frame_count     int,
+  content_sha256  text,
   created_at      timestamptz not null default now()
 );
+create unique index videos_source_kind_ref_key on videos (source_kind, source_ref);
 comment on column videos.in_tthq_split is
-  'Contamination guard. Any video in the train split is excluded from evaluation.';
+  'Contamination guard, at video grain, which is the only grain it is correct at. '
+  'Footage TTHQ trained on is train and is excluded from evaluation. Footage held '
+  'out of training entirely is holdout. It is NOT a statement about val versus '
+  'test. Frame level membership lives in frame_sets.';
+
+-- ============ frame sets ============
+-- Which frames a number was computed over. See the note below this DDL.
+create table frame_sets (
+  id            uuid primary key default gen_random_uuid(),
+  name          text not null unique,
+  purpose       text not null
+                check (purpose in ('evaluation','labeling','reproduction')),
+  ground_truth  text not null,            -- where the labels for these frames come from
+  recipe        jsonb not null default '{}',  -- the procedure that produced membership
+  frame_count   int,                      -- set by freeze_frame_set, not by hand
+  digest        text,                     -- set by freeze_frame_set, not by hand
+  frozen_at     timestamptz,
+  created_by    uuid references profiles(id),
+  created_at    timestamptz not null default now(),
+  constraint frozen_sets_are_complete
+    check (frozen_at is null or (frame_count is not null and digest is not null))
+);
+
+create table frame_set_members (
+  frame_set_id  uuid not null references frame_sets(id) on delete cascade,
+  video_id      uuid not null references videos(id) on delete restrict,
+  frame_idx     int not null check (frame_idx >= 0),
+  primary key (frame_set_id, video_id, frame_idx)
+);
+comment on column frame_sets.digest is
+  'sha256 over the frozen membership, one "source_ref:frame_idx" line per frame, '
+  'sorted. Computed from source_ref rather than from a database uuid so the same '
+  'set has the same digest in any database. Drift becomes detectable, not merely '
+  'forbidden. freeze_frame_set computes it; triggers make membership immutable '
+  'afterwards.';
 
 -- ============ processing ============
 create table jobs (
@@ -232,9 +280,21 @@ create table jobs (
   finished_at   timestamptz,
   wall_clock_s  numeric,
   peak_mem_mb   numeric,
-  error         text
+  peak_mem_source text check (peak_mem_source in ('cuda_allocated','host_rss')),
+  error         text,
+  -- claim and lease. A crashed worker runs no cleanup, so it cannot release its
+  -- own claim; the claim expires instead.
+  claimed_by    text,                     -- host and pid
+  claimed_at    timestamptz,
+  heartbeat_at  timestamptz,
+  lease_s       int not null default 120 check (lease_s > 0),
+  attempts      int not null default 0 check (attempts >= 0),
+  max_attempts  int not null default 3 check (max_attempts >= 1),
+  created_at    timestamptz not null default now()
 );
 create index on jobs (video_id, kind, status);
+create index jobs_queue_idx on jobs (status, created_at) where status = 'queued';
+create index jobs_running_heartbeat_idx on jobs (heartbeat_at) where status = 'running';
 comment on table jobs is
   'Every inference run is a row. wall_clock_s and hardware are the deployment-cost number.';
 
@@ -313,8 +373,16 @@ create table label_sets (
                 check (target in ('rally_boundary','bounce','stroke_side','ball_position')),
   protocol_note text not null,
   frozen_at     timestamptz,              -- null until labeling is closed
+  -- Ground truth we did not produce, TTHQ's ball annotations for example, is
+  -- external and must cite its source. A label set that cannot be told apart
+  -- from our own labeling work misrepresents what was measured.
+  origin        text not null default 'internal'
+                check (origin in ('internal','external')),
+  source_ref    text,
   created_by    uuid references profiles(id),
-  created_at    timestamptz not null default now()
+  created_at    timestamptz not null default now(),
+  constraint external_label_sets_cite_their_source
+    check (origin = 'internal' or source_ref is not null)
 );
 comment on column label_sets.frozen_at is
   'Labels are appended before model output is viewed. Freezing prevents post-hoc edits.';
@@ -336,7 +404,13 @@ comment on column labels.ambiguous is
 
 create table eval_runs (
   id            uuid primary key default gen_random_uuid(),
-  label_set_id  uuid not null references label_sets(id),
+  -- Nullable as of Phase 1. A reproduction row scores frames against ground
+  -- truth published with the dataset, so there is no internal label set to name.
+  -- frame_set_id is the invariant that replaces it.
+  label_set_id  uuid references label_sets(id),
+  -- Which frames, exactly. Not null, and a trigger refuses a set that is not
+  -- frozen: a number cannot name a set that can still change.
+  frame_set_id  uuid not null references frame_sets(id),
   job_id        uuid references jobs(id),
   metric        text not null,            -- recall, precision, accuracy, median_offset_frames
   stratum       text,                     -- null = pooled
@@ -392,26 +466,46 @@ and writes rows it created, plus rows on matches shared with it. `eval_runs` and
 `claim_gates` are readable by all authenticated users and writable only by the
 harness service role, so numbers cannot be edited from the UI.
 
-**Known limitation: `videos.in_tthq_split` cannot express the real split.**
-Recorded in Phase 0.5, unresolved. The column holds one value per video, but
-TTHQ splits videos 01, 03 and 10 at frame level: all three are held out from
-training, and their annotated frames are then divided between val and test by a
-`RandomState(0)` shuffle in `balldetection/dataset.py`. The same video is
-therefore both val and test.
+**Resolved in Phase 1: the split grain problem.** `videos.in_tthq_split` holds
+one value per video, but TTHQ splits videos 01, 03 and 10 at frame level. All
+three are held out from training, and their annotated frames are then divided
+between val and test by a `RandomState(0)` shuffle in
+`balldetection/dataset.py`, so the same video is both val and test.
 
-Two readings, and they are different requirements:
+The two readings that were in tension are now separate mechanisms, because they
+were always two different requirements:
 
-- **Contamination guard**, which is what the column comment says. Train versus
-  held out is the only distinction that matters, videos 01, 03 and 10 are
-  `test`, the other 16 annotated videos are `train`, and the column works as
-  written.
-- **Reconstructing the paper's exact test set**, which reproduction fidelity
-  needs. A per video field cannot do this. Frame level membership has to live
-  somewhere else.
+- **Contamination guard.** Stays on `videos`, at video grain, which is the grain
+  it is correct at. Its vocabulary changed from `test` to `holdout`: calling a
+  video `test` implies it holds only test frames, and none of the three do.
+- **Naming an exact set of frames.** Moves to `frame_sets` and
+  `frame_set_members`, one row per frame, frozen and digested.
 
-The schema is deliberately unchanged pending that decision. Until it is made,
-the split is reconstructed in code from the upstream loader, by
-`backend/scripts/tthq_split.py`, which does not read this column.
+**Why membership rows rather than frame ranges.** Measured on the real split:
+the 743 test frames form **410** maximal contiguous runs, mean length **1.81**
+frames, and **761 of the 1484** adjacent annotated frame pairs flip between test
+and val. A range table would store 410 ranges to express 743 frames and would
+still be unable to say which of two adjacent annotated frames is test and which
+is val. A shuffle has no range structure to compress.
+
+**Why not split identity on `label_sets`.** A label set is a labeling protocol:
+who labeled what, under which instructions, frozen when. Frame membership is a
+different fact and it is needed for reproduction rows that have no internal
+label set at all. Overloading one to carry the other would have forced a
+fabricated label set for every reproduction number.
+
+**The tradeoff, stated plainly.** Storage is linear in frames scored: one row
+per frame, 743 today, roughly 30,000 for a full ten minute 50 fps video. Range
+and bitmap encodings are far cheaper and cannot express this split. At this
+project's scale, one machine and tens of videos, low millions of rows is
+comfortable for Postgres; if it ever is not, a compressed encoding can be added
+behind the same digest, which stays the source of truth either way.
+
+`eval_runs.frame_set_id` is `not null` and a trigger refuses a set that is not
+frozen, so every number in the system names the exact frames it was computed
+over, permanently. `backend/scripts/tthq_split.py` still reconstructs the split
+from the upstream loader; what changed is that the result can now be recorded
+rather than only recomputed.
 
 ---
 
@@ -437,6 +531,24 @@ GET  /eval/runs                   every number with its n and interval
 request thread. Queue is the `jobs` table with `status` transitions and a
 `FOR UPDATE SKIP LOCKED` claim loop. No Celery, no Redis. The point is that it
 runs on one machine.
+
+Built in Phase 1, in `backend/src/worker/`. Two database functions carry it:
+`claim_job(worker, kinds)` takes the oldest queued job under `FOR UPDATE SKIP
+LOCKED`, so a second worker walks past a contended row instead of blocking on
+it; `requeue_expired_jobs()` returns anything whose heartbeat has gone stale.
+
+**A crashed worker is handled by not relying on it.** No cleanup runs on the way
+down, because a killed process runs none. The claim carries a lease, the worker
+heartbeats on its own connection while it works, and a job whose heartbeat is
+older than its lease goes back to the queue. Every worker calls the reaper at the
+top of its loop, so one worker recovers its own crashed predecessor and there is
+no separate reaper process to keep alive. An attempt ceiling turns a job that
+kills every worker it touches into a `failed` row rather than an infinite loop
+that looks like a busy queue.
+
+Transitions are enforced by a trigger, not by convention, and mirrored in
+`src/worker/state.py` so the worker can reason about them without a round trip.
+A test parses both and asserts they agree.
 
 **Gating is server-side.** `/matches/{id}/analytics` joins every computed rate
 against `claim_gates` and returns either a value with its interval, or a
@@ -698,3 +810,20 @@ Time box: August window at daily intensity, hard checkpoint at semester start.
       overlap. Not asserted until checked
 - [ ] `ENGINEERING-STANDARDS.md` Part 4 is stale: USATT listed as "Recommended next"
       after rejection, RAG entry predates the SEC plan, this project absent
+- [ ] **Fused normalise pass, unexplored.** Preprocessing currently runs
+      `x / 255`, `x - mean`, `x / std` as three passes in float32. Folding them
+      into `x * (1 / (255 * std)) - mean / std` removes two passes over the
+      largest array in the pipeline, on top of the 1.71x already measured. Not
+      attempted: it changes the operation order and therefore the rounding, so
+      the bit for bit equivalence argument in `REPRO-RESULTS.md` section 3 would
+      have to be rebuilt rather than reused. Recorded as unexplored, not as
+      rejected
+- [ ] **Table geometry as an outlier factor, untested.** Whether a mislocalized
+      ball sits near a table edge or line is the natural next hypothesis, since a
+      white table line is another small bright object and the confirmed failure
+      mode is small bright round distractors. It could not be tested on the TTHQ
+      test split: table keypoints are annotated on very few frames, and only
+      **2 of the 43 outliers** and 3 of the 700 others carry any. Testing it
+      needs either a corpus with denser keypoint annotation or a calibration
+      step that infers table geometry per frame, which is Phase 2 work.
+      Untested, not a null result

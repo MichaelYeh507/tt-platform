@@ -203,6 +203,42 @@ trajectories puts it last.
 
 ---
 
+## 3a. A principle, not a note about one video
+
+**Median error and outlier rate can rank the same sources in opposite orders.
+Choosing between them decides which data looks usable, so the choice has to be
+made before the ranking is read, and stated next to it.**
+
+Video 03 is the worked example rather than the point. It is best on median error
+at 0.81 px and worst on outlier rate at 10.59 percent, out of three sources. That
+is not a paradox and it is not noise: the two statistics answer different
+questions. Median error asks how good a typical detection is. Outlier rate asks
+how often the detector finds the wrong object entirely. A source can be sharp
+and unreliable at once, and this one is.
+
+Three consequences, all of which apply well beyond ball detection.
+
+**A single quality number cannot rank sources.** Any leaderboard here, per video,
+per match, per player, per model variant, has to carry both a central tendency
+and a tail statistic, or it is asserting an ordering that a different and equally
+reasonable metric reverses. This is the same failure as PCK hiding the tail,
+one level up.
+
+**The metric has to be fixed before the ranking is looked at.** Picking the
+statistic after seeing which ordering it produces is choosing the answer, and it
+is indistinguishable from the `claim_gates` violation hard rule 3 forbids. If a
+ranking is going to be published, the statistic behind it is a decision made in
+advance and recorded, like a gate threshold.
+
+**Downstream purpose decides which one is right, and it is usually the tail.**
+For a trajectory fit, outlier rate is the number that matters: 34 frames at over
+100 px will wreck rallies that a 1 px median cannot rescue. For a claim about
+localisation precision, the median is the honest one. Neither is generally
+correct. What is not acceptable is quoting whichever happens to be more
+flattering, or quoting one without saying the other exists.
+
+---
+
 ## 4. What this means for Phase 2
 
 **A trajectory fit must reject outliers, not average them.** A single 1700 px

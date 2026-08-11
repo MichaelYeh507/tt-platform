@@ -408,9 +408,14 @@ to rewrite the arithmetic. Recorded as unexplored, not as rejected.
    measured floor, otherwise it is comparing against noise. The harness carries a
    `--deterministic` flag for this.
 
-5. **`videos.in_tthq_split` still cannot express the real split.** Recorded in
-   §6 of the spec, unresolved. The reproduction above does not read that column;
-   it reconstructs the split in code.
+5. **`videos.in_tthq_split` cannot express the real split.** Resolved in Phase 1.
+   The column stays as a contamination guard at video grain, with `test` renamed
+   to `holdout` because no video holds only test frames, and frame level
+   membership moved to `frame_sets` and `frame_set_members`: one row per frame,
+   frozen, with a sha256 digest over the membership so drift is detectable rather
+   than merely forbidden. `eval_runs.frame_set_id` is now `not null`, so every
+   number names the exact frames it was computed over. Decision, measurement and
+   tradeoff in `PHASE1-RESULTS.md` Task 0.
 
 6. **Upstream's own answer to the outlier problem costs a second forward pass.**
    `filter_trajectory_ball` runs two detectors and drops frames where they

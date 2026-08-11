@@ -192,9 +192,11 @@ history is a rewrite; a secret never committed is nothing.
 
 ## Step 3: Supabase (~40 min)
 
+The migrations were written in Phase 1 and are committed. This step applies them;
+nothing here has to be composed from the spec any more.
+
 1. Create a project. Region close to you. Save the database password.
-2. Copy `§6` of the spec into `backend/migrations/0001_init.sql` verbatim.
-3. Run it in the SQL editor, or via the CLI:
+2. Apply the migrations, in order, in the SQL editor or through the CLI:
 
 ```bash
 npm install -g supabase
@@ -203,41 +205,45 @@ supabase link --project-ref <ref>
 supabase db push
 ```
 
-4. **Add RLS policies** in `0002_rls.sql`. The spec states the intent; write the
-   policies explicitly. Minimum:
+| File | What it does |
+|---|---|
+| `0000_local_auth_shim.sql` | **Skip this against Supabase.** It fakes `auth.users`, `auth.uid()` and the three roles so the same migrations apply to a bare local Postgres. Running it against Supabase would replace a real identity function with one that trusts an unsigned session variable |
+| `0001_init.sql` | The full schema: subjects, media, frame sets, jobs and the claim loop, pipeline output, measurement tables, and the seeded `claim_gates` |
+| `0002_rls.sql` | Row level security and the grants it depends on |
+
+3. Confirm it applied:
 
 ```sql
-alter table profiles      enable row level security;
-alter table players       enable row level security;
-alter table matches       enable row level security;
-alter table videos        enable row level security;
-alter table label_sets    enable row level security;
-alter table labels        enable row level security;
-alter table eval_runs     enable row level security;
-alter table claim_gates   enable row level security;
-
--- owners read/write their own rows
-create policy "own profile" on profiles
-  for all using (auth.uid() = id);
-
-create policy "own matches" on matches
-  for all using (auth.uid() = created_by);
-
--- numbers are readable by all, writable only by the harness
-create policy "eval readable" on eval_runs
-  for select using (auth.role() = 'authenticated');
--- no insert/update policy: service role bypasses RLS, the UI cannot write
-create policy "gates readable" on claim_gates
-  for select using (auth.role() = 'authenticated');
+select count(*) from claim_gates;                   -- 5, seeded
+select count(*) from pg_policies where schemaname = 'public';
 ```
 
-The absence of a write policy on `eval_runs` is deliberate. Numbers cannot be
-edited from the UI, only produced by the harness running under the service role.
+**What the policies say.** Owners read and write the rows they created; pipeline
+output is reached through the video it came from. `eval_runs`, `claim_gates`,
+`frame_sets` and `frame_set_members` have a `select` policy and **no write policy
+at all**. With RLS enabled, a command with no permissive policy is denied, so
+nothing holding a browser session can write a number. The harness runs under the
+service role, which bypasses RLS. That absence is the mechanism, not an
+oversight, and `backend/tests/test_migrations.py` fails if a write policy is ever
+added to one of those four tables.
 
-5. Keys: Settings → API. Three values.
-   - `anon` key → frontend, safe in the browser bundle
-   - `service_role` key → backend only, **never** in anything `NEXT_PUBLIC_`
-   - Direct `DATABASE_URL` → the worker, for `FOR UPDATE SKIP LOCKED`
+4. Keys: Settings then API. Three values.
+   - `anon` key, frontend, safe in the browser bundle
+   - `service_role` key, backend only, **never** in anything `NEXT_PUBLIC_`
+   - Direct `DATABASE_URL`, the worker, for `FOR UPDATE SKIP LOCKED`. The pooled
+     REST endpoint will not do: row locking is a database feature PostgREST does
+     not expose
+
+5. Optional, and worth it. Create a second, empty Supabase project or a local
+   Postgres and put its connection string in `TEST_DATABASE_URL`. The schema and
+   RLS tests then run; without it they skip. **It must be scratch:** the fixture
+   drops and recreates the public schema, which is why it has its own variable
+   rather than reusing `DATABASE_URL`.
+
+```bash
+cd backend
+TEST_DATABASE_URL=postgresql://... python -m pytest tests/test_rls.py -q
+```
 
 ---
 
@@ -279,7 +285,7 @@ pip install torch==2.6.0 torchvision==0.21.0 torchaudio==2.6.0 \
 
 # Everything else from PyPI, which is where these actually live.
 pip install fastapi uvicorn "psycopg[binary]" pydantic-settings python-dotenv \
-  opencv-python numpy scipy pytest certifi
+  opencv-python numpy scipy pandas pytest certifi yt-dlp pglast
 pip freeze > requirements.txt
 ```
 
@@ -296,11 +302,18 @@ which must print a `+cu124` suffix and `True`.
 HTTPS and Python on Windows may have no CA bundle to verify them with. See
 `docs/PHASE0-RESULTS.md` for the failure this prevents.
 
+Three of the others earn their place for a reason worth stating. `pandas` reads
+the TTHQ annotation CSVs when the split is reconstructed. `yt-dlp` is what
+`fetch.py` calls, and it needs **ffmpeg** on PATH or in `FFMPEG_DIR` to download
+a section of a video rather than the whole thing. `pglast` embeds the real
+Postgres and PL/pgSQL parsers, so `tests/test_migrations.py` catches a syntax
+error in a trigger body without a database.
+
 Two processes, run in separate terminals:
 
 ```bash
 uvicorn src.api.main:app --reload --port 8000   # API
-python -m src.worker.loop                        # job worker
+python -m src.worker.runner                      # job worker
 ```
 
 The worker is separate on purpose. Inference takes minutes and must never block

@@ -53,8 +53,23 @@ REPO = "KieDani/UpliftingTableTennis"
 TOLERANCES = (2, 5, 10, 20)
 
 # video_list.txt cuts all three of these with -ss 00:00:00, so frame k of the
-# annotated NN_cut.mp4 is frame k of the source and of the head fetched here.
-VIDEO_FILES = {1: "01_head.mp4", 3: "03_head.mp4", 10: "10_head.mp4"}
+# annotated NN_cut.mp4 is frame k of the source, of the whole cut fetch.py
+# produces, and of the head it produces with --split test. Resolution goes
+# through the manifest rather than a filename table here, so this harness runs
+# against a corpus rebuilt in either shape.
+
+
+def video_path(video: int) -> Path:
+    """Local file for a TTHQ video number, whole cut preferred over head."""
+    from src.corpus import resolve_video_number
+
+    path = resolve_video_number(video, video_dir())
+    if path is None:
+        raise RuntimeError(
+            f"video {video:02d} is not in {video_dir()}. Rebuild it with "
+            f"`python fetch.py --split test`"
+        )
+    return path
 
 
 def upstream_pck():
@@ -412,7 +427,7 @@ def main() -> int:
             run_start = time.perf_counter()
             torch.cuda.reset_peak_memory_stats()
             for video in sorted(by_video):
-                path = video_dir() / VIDEO_FILES[video]
+                path = video_path(video)
                 results[video] = predict_over_video(
                     predict,
                     path,
