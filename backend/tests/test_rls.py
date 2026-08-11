@@ -27,6 +27,7 @@ from tests.conftest import (  # noqa: F401
     make_user,
     make_video,
     requires_db,
+    switch_role,
 )
 
 pytestmark = requires_db
@@ -155,6 +156,30 @@ def frozen_set(conn):
     return owner, make_frozen_frame_set(conn, video, range(10))
 
 
+@pytest.fixture
+def open_set(conn):
+    """A frame set with members and no freeze.
+
+    For tests about RLS on frame_set_members. A frozen set makes the
+    immutability trigger fire before the policy is consulted, so a test using
+    one cannot tell the two apart.
+    """
+    owner = make_user(conn)
+    video = make_video(conn, owner, "01")
+    with conn.cursor() as cur:
+        cur.execute(
+            "insert into frame_sets (name, purpose, ground_truth, recipe) "
+            "values ('open', 'reproduction', 'test fixture', '{}') returning id"
+        )
+        frame_set_id = cur.fetchone()[0]
+        cur.executemany(
+            "insert into frame_set_members (frame_set_id, video_id, frame_idx) "
+            "values (%s, %s, %s)",
+            [(frame_set_id, video, f) for f in range(10)],
+        )
+    return owner, frame_set_id, video
+
+
 def test_an_authenticated_user_cannot_insert_an_eval_run(conn, frozen_set):
     owner, fs = frozen_set
     with as_user(conn, owner) as cur:
@@ -178,34 +203,65 @@ def test_an_anonymous_session_cannot_insert_an_eval_run(conn, frozen_set):
 
 
 def test_an_authenticated_user_cannot_edit_a_number(conn, frozen_set):
-    """The one that matters. Reading a number is fine; changing it is not."""
+    """The one that matters. Reading a number is fine; changing it is not.
+
+    Written so that a zero row update cannot be confused with an absent row.
+    RLS filters an UPDATE's USING clause silently, so `rowcount == 0` on its own
+    says only that nothing matched, which is equally true if the row was never
+    written. The row goes in as service role and is re-read as service role,
+    which sees rows regardless of policy, so the assertion is that the value is
+    still 0.7 and not that it is merely invisible to the user who tried.
+    """
     owner, fs = frozen_set
     with conn.cursor() as cur:
-        cur.execute(
-            "insert into eval_runs (frame_set_id, metric, numerator, denominator, "
-            "point_est) values (%s, 'rally_boundary_recall', 7, 10, 0.7)",
-            (fs,),
-        )
-    with as_user(conn, owner) as cur:
-        cur.execute("update eval_runs set point_est = 0.99")
-        assert cur.rowcount == 0  # no policy for UPDATE, so no row is visible to it
-        cur.execute("select point_est from eval_runs")
-        assert float(cur.fetchone()[0]) == 0.7
+        cur.execute("begin")
+        try:
+            switch_role(cur, "service_role")
+            cur.execute(
+                "insert into eval_runs (frame_set_id, metric, numerator, "
+                "denominator, point_est) "
+                "values (%s, 'rally_boundary_recall', 7, 10, 0.7)",
+                (fs,),
+            )
+            cur.execute("select count(*) from eval_runs")
+            assert cur.fetchone()[0] == 1, "setup failed; the rest would be vacuous"
+
+            switch_role(cur, "authenticated", owner)
+            cur.execute("update eval_runs set point_est = 0.99")
+            assert cur.rowcount == 0  # no UPDATE policy, so no row is visible
+
+            switch_role(cur, "service_role")
+            cur.execute("select point_est from eval_runs")
+            assert float(cur.fetchone()[0]) == 0.7
+        finally:
+            cur.execute("rollback")
 
 
 def test_an_authenticated_user_cannot_delete_a_number(conn, frozen_set):
+    """Same shape as the edit test, and for the same reason."""
     owner, fs = frozen_set
     with conn.cursor() as cur:
-        cur.execute(
-            "insert into eval_runs (frame_set_id, metric, numerator, denominator, "
-            "point_est) values (%s, 'rally_boundary_recall', 7, 10, 0.7)",
-            (fs,),
-        )
-    with as_user(conn, owner) as cur:
-        cur.execute("delete from eval_runs")
-        assert cur.rowcount == 0
-        cur.execute("select count(*) from eval_runs")
-        assert cur.fetchone()[0] == 1
+        cur.execute("begin")
+        try:
+            switch_role(cur, "service_role")
+            cur.execute(
+                "insert into eval_runs (frame_set_id, metric, numerator, "
+                "denominator, point_est) "
+                "values (%s, 'rally_boundary_recall', 7, 10, 0.7)",
+                (fs,),
+            )
+            cur.execute("select count(*) from eval_runs")
+            assert cur.fetchone()[0] == 1, "setup failed; the rest would be vacuous"
+
+            switch_role(cur, "authenticated", owner)
+            cur.execute("delete from eval_runs")
+            assert cur.rowcount == 0
+
+            switch_role(cur, "service_role")
+            cur.execute("select count(*) from eval_runs")
+            assert cur.fetchone()[0] == 1
+        finally:
+            cur.execute("rollback")
 
 
 def test_any_signed_in_user_can_read_every_number(conn, frozen_set):
@@ -247,9 +303,21 @@ def test_claim_gates_are_readable_and_not_writable(conn):
             cur.execute(
                 "insert into claim_gates values ('made_up', 1, 'because')"
             )
+    with conn.cursor() as cur:
+        cur.execute("select min_n from claim_gates where metric = 'stroke_side_accuracy'")
+        before = cur.fetchone()[0]
+    assert before == 200, "the seeded value moved; hard rule 3 says it must not"
+
     with as_user(conn, owner) as cur:
         cur.execute("update claim_gates set min_n = 1")
         assert cur.rowcount == 0
+
+    # The zero above means nothing on its own: an update that matches no rows
+    # and an update against an empty table are indistinguishable by rowcount.
+    # Read the threshold back outside the policy and assert it did not move.
+    with conn.cursor() as cur:
+        cur.execute("select min_n from claim_gates where metric = 'stroke_side_accuracy'")
+        assert cur.fetchone()[0] == before
 
 
 def test_frame_sets_are_readable_and_not_writable(conn, frozen_set):
@@ -266,12 +334,16 @@ def test_frame_sets_are_readable_and_not_writable(conn, frozen_set):
             )
 
 
-def test_frame_set_members_are_readable_and_not_writable(conn, frozen_set):
-    owner, fs = frozen_set
-    video = None
-    with conn.cursor() as cur:
-        cur.execute("select video_id from frame_set_members limit 1")
-        video = cur.fetchone()[0]
+def test_frame_set_members_are_readable_and_not_writable(conn, open_set):
+    """RLS is what refuses the write, and this proves it is RLS.
+
+    Deliberately an unfrozen set. With a frozen one,
+    `frame_set_members_are_immutable_after_freeze` raises first, because BEFORE
+    ROW triggers run ahead of the RLS WITH CHECK, and the test would pass on a
+    mechanism it is not describing. Freezing is covered separately by the
+    immutability tests; this one is about there being no insert policy.
+    """
+    owner, fs, video = open_set
     with as_user(conn, owner) as cur:
         cur.execute("select count(*) from frame_set_members")
         assert cur.fetchone()[0] == 10

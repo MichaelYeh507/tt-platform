@@ -1,0 +1,19 @@
+name: tests
+
+on: [push, pull_request]
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r backend/requirements-ci.txt
+      - name: pytest
+        working-directory: backend
+        # No TEST_DATABASE_URL and no TTHQ_ANN_DIR on the runner, so the
+        # database tests and the annotation tests skip and say why. That is the
+        # intended shape: CI runs the logic, not the model and not Supabase.
+        run: python -m pytest -q

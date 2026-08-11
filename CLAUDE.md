@@ -47,6 +47,16 @@ notebook, and the labeling tool is a product surface.
 
 7. **No em dashes in prose**, in code comments, docs, or commit messages.
 
+8. **Never echo a secret back.** Not a password, not a connection string, not an
+   API key, in any form: plain, percent encoded, partially masked, or "for your
+   records". This includes repeating a value the user just supplied, printing one
+   in command output, and putting one in a summary. Write secrets to
+   `backend/.env` and refer to them by variable name only. When a value must be
+   transformed, do the transformation inside a script that reads and writes the
+   file, and report only that it was done. If a check needs to prove something
+   about a secret, print a property rather than the value: a length, a boolean,
+   a hash prefix, or which characters need percent encoding.
+
 8. **Do not write README results, resume bullets, or any specific number before
    the measurement exists.** Placeholder brackets in a document are a known
    failure mode here; do not create new ones.

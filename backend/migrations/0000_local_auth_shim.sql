@@ -15,6 +15,63 @@
 
 begin;
 
+-- ============ refusal, before anything is created ============
+-- The comment above is not a guard, and neither is the fixture's decision to
+-- skip this file. Both are conventions, and this is the one file in the
+-- repository where a convention failing quietly is unrecoverable.
+--
+-- The danger is specific. `create or replace function auth.uid()` below would
+-- replace Supabase's real identity function, which reads a verified JWT, with
+-- one that trusts an unsigned session variable any connected role can set. The
+-- test fixture drops and recreates `public`; `auth` is a different schema and
+-- survives that drop, so the replacement persists. Every RLS test would then
+-- pass against the shim rather than against Supabase, and would be green while
+-- proving nothing.
+--
+-- The mechanism is an opt-in, and it fails closed.
+--
+-- An earlier version of this block listed Supabase markers and refused when it
+-- saw one. That is a denylist, so it fails OPEN: if Supabase renames a schema,
+-- drops the supabase_admin role, or changes the auth.users columns, the block
+-- stops firing and the shim silently replaces auth.uid(). A guard whose
+-- correctness depends on a third party not changing anything is not a guard.
+--
+-- Inverted: this file refuses unless the caller has deliberately said it is on
+-- a local database. Nothing in a Supabase project sets `tt.allow_local_shim`,
+-- and nothing can set it by accident, so the default outcome is refusal. The
+-- marker checks below are kept as a second layer, but the opt-in is what makes
+-- the failure mode safe.
+do $$
+begin
+  if coalesce(current_setting('tt.allow_local_shim', true), '') <> 'yes' then
+    raise exception using
+      errcode = 'insufficient_privilege',
+      message = 'refusing to apply 0000_local_auth_shim.sql: tt.allow_local_shim is not set',
+      detail  = 'This file replaces auth.uid() with a function that trusts an unsigned session variable. On Supabase that would replace real identity, and dropping the public schema would not undo it because auth is a separate schema, so every later RLS test would pass against the shim and prove nothing.',
+      hint    = 'On a bare local Postgres, run: set tt.allow_local_shim = ''yes''; before applying this file. Never set it against Supabase.';
+  end if;
+
+  -- Second layer. Even with the opt-in set, refuse if this looks like Supabase,
+  -- in case the opt-in is ever set by a script pointed at the wrong database.
+  -- The shim's own auth.users is deliberately not a signal here: it exists
+  -- after the first local run and would make this refuse on the second.
+  if exists (select 1 from pg_roles where rolname = 'supabase_admin')
+     or exists (select 1 from pg_namespace
+                 where nspname in ('storage', 'graphql', 'realtime', 'vault'))
+     or exists (select 1 from information_schema.columns
+                 where table_schema = 'auth'
+                   and table_name = 'users'
+                   and column_name = 'encrypted_password')
+  then
+    raise exception using
+      errcode = 'insufficient_privilege',
+      message = 'refusing to apply 0000_local_auth_shim.sql: this is a Supabase database',
+      detail  = 'tt.allow_local_shim was set, but Supabase markers are present. The opt-in was pointed at the wrong database.',
+      hint    = 'Apply 0001_init.sql and 0002_rls.sql only.';
+  end if;
+end
+$$;
+
 create schema if not exists auth;
 
 create table if not exists auth.users (

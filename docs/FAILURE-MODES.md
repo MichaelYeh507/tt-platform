@@ -83,6 +83,13 @@ stays inside that band; the gross ones escape it in both directions, into the
 crowd and lighting rig above and the near floor below. Nothing in the model
 constrains a detection to the table region, and nothing needs to for PCK.
 
+> **The interval 330 to 715 is fitted to the evaluation set and must not be
+> carried forward as a constant.** It is not a property of table tennis. It is
+> the observed range of correct predictions on these 743 frames, which means the
+> frames that would score a filter built from it are the frames that chose it.
+> Any filter using this literal is reported on its own training data. See
+> section 4a for what Phase 2 does instead.
+
 ### Confirmed: the same few locations recur
 
 **19 of the 34 gross predictions land within 50 px of another gross
@@ -157,6 +164,15 @@ since a white table line is another small bright object. It cannot be tested on
 this split: table keypoints are annotated on very few frames, and only **2 of the
 43 outliers and 3 of the 700 others** carry any. Reported as untested rather
 than as a null result.
+
+**Closed as an open question on 2026-08-11, and not because it was answered.**
+n=2 does not support a result in either direction, so this was never a decision
+waiting on a judgement call; it was a question the available data cannot address.
+Carrying it as open implied someone could resolve it by thinking harder, which is
+the thing that keeps a stale item on a list. It reopens in Phase 2, on the
+specific condition that keypoints exist for the frames in question, whether from
+denser annotation or from the per frame calibration Phase 2 builds for the
+homography. Until that condition holds there is nothing to decide.
 
 ### Failures are isolated, not sustained
 
@@ -259,15 +275,65 @@ cluster is a rally whose bounce placement is wrong, and pooling across a match
 hides it. Whatever `eval_runs` rows Phase 2 writes for trajectory quality need a
 stratum, which the schema already supports.
 
-**A play area constraint is available and free.** Every correct prediction on
-this split falls inside a band the table geometry defines, and gross failures
-leave it. This is not implemented, and it should not be tuned on the test split.
-It is recorded here as an observation, and any threshold has to be set from
-training footage or from table calibration before being applied to evaluation.
+**A play area constraint is available, and it is not free.** Every correct
+prediction on this split falls inside a band, and gross failures leave it. The
+constraint is not implemented and the band from section 2 cannot be used as its
+threshold. Section 4a is the decision and the reasoning, because the reasoning is
+the part that generalises.
 
 **PCK alone will not catch a regression in the tail.** A change that moved ten
 frames from 1 px to 15 px error would leave PCK@20 untouched. Trajectory work
 needs the error distribution, not the threshold count.
+
+---
+
+## 4a. Decision: the distractor filter is deferred, and the band does not survive
+
+Decided 2026-08-11, before any database existed, so that the reasoning is
+attached to the evidence rather than living in a chat log.
+
+**The decision.** The y-band plus temporal continuity filter is not built now.
+When Phase 2 builds it, the threshold is derived from held-out footage or taken
+from table calibration as a physical prior. The literal 330 to 715 is not
+carried forward under any circumstances.
+
+**The first reason given for this was wrong, and the wrong version is recorded
+here because it is the more tempting one.** The original argument was that
+building the filter would contaminate the reproduction number. It would not. The
+reproduction PCK is measured, written down in `REPRO-RESULTS.md`, and closed.
+Nothing built afterwards reaches back and changes what those weights scored on
+those frames. Treating a finished measurement as something later work can spoil
+is a superstition, and acting on it forbids harmless things while leaving the
+actual hazard unnamed.
+
+**The actual hazard is one number, and it is the threshold.** The band 330 to 715
+in section 2 is the observed y range of correct predictions on the 743 test
+frames. It is a parameter fitted to the evaluation set. A filter carrying it and
+scored on those same frames is reporting training performance under an
+evaluation label, and the resulting figure would be neither the reproduction
+number nor a new result, just an unlabelled mixture of the two.
+
+**The consequence that follows only from the corrected reason.** Because the
+contamination is in the constant and not in the act of building, it does not
+wash out by waiting. Deferring the filter to Phase 2 and then implementing it
+with `330 <= y <= 715` produces exactly the tainted number, later. Even measuring
+that filter on fresh held-out frames does not clean it: the threshold still came
+from the test split, so the held-out figure reports a value chosen with knowledge
+of the evaluation data. The band has to be re-derived from footage that has never
+been scored, or replaced by a geometric bound from the calibration Phase 2 builds
+anyway, which is preferable because it is a physical fact about where a table is
+rather than a fit to anything.
+
+**What is safe to reuse.** The qualitative findings, that gross predictions leave
+the playing area, that distractors recur at fixed locations, and that 28 of 43
+failures are isolated frames. Those motivate building a filter at all. They do
+not supply its numbers.
+
+**Test that will hold this.** When the filter lands, its threshold arrives from a
+named source that is not this document, and the source is recorded in the
+`eval_runs` row alongside the result. A threshold with no recorded provenance is
+the same failure as a `claim_gates` value edited after seeing a number, which
+hard rule 3 forbids.
 
 ---
 

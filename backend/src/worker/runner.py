@@ -26,11 +26,12 @@ import threading
 import time
 import traceback
 from typing import Callable, Optional
+from urllib.parse import urlsplit
 
 import psycopg
 from psycopg.rows import dict_row
 
-from src.db import connect
+from src.db import connect, database_url, require_database_url
 from src.worker import state
 from src.worker.resources import peak_memory, reset_peak
 
@@ -59,6 +60,31 @@ def hardware_label() -> str:
     return os.environ.get("HARDWARE_LABEL") or "unspecified"
 
 
+def db_region() -> str:
+    """The database's region, stamped for the same reason as the hardware label.
+
+    `wall_clock_s` includes every round trip the handler made, so it is partly a
+    measurement of distance. Read from DB_REGION when set, otherwise inferred
+    from a Supabase pooler hostname, which carries the region in the form
+    `aws-0-<region>.pooler.supabase.com`. Returns 'unspecified' rather than
+    guessing, because a wrong region in the row is worse than an absent one.
+    """
+    explicit = os.environ.get("DB_REGION")
+    if explicit:
+        return explicit
+
+    url = database_url()
+    if not url:
+        return "unspecified"
+    host = (urlsplit(url).hostname or "").lower()
+    if host.endswith(".pooler.supabase.com"):
+        head = host.split(".")[0]                      # aws-0-us-east-1
+        parts = head.split("-", 2)
+        if len(parts) == 3:
+            return parts[2]                            # us-east-1
+    return "unspecified"
+
+
 class Heartbeat:
     """Keeps a claim alive while the job runs.
 
@@ -73,19 +99,44 @@ class Heartbeat:
         self._thread: Optional[threading.Thread] = None
 
     def _beat(self) -> None:
-        while not self._stop.wait(self.interval_s):
-            try:
-                with connect(autocommit=True) as conn:
+        """One connection, held for the life of the job, reopened if it dies.
+
+        Reconnecting per beat cost a full TLS and auth handshake every time:
+        measured at 540 ms against us-west-2 and 362 ms against us-east-1, on an
+        interval whose floor is 1 s. It worked, which is why the risk in this
+        change is the opposite direction: a held connection can go stale under a
+        long job where a fresh one never could. So a failed beat drops the
+        connection and the next beat builds a new one, rather than retrying on a
+        socket the server may already have closed.
+        """
+        conn = None
+        try:
+            while not self._stop.wait(self.interval_s):
+                try:
+                    if conn is None or conn.closed:
+                        conn = psycopg.connect(require_database_url(), autocommit=True)
                     conn.execute(
                         "update jobs set heartbeat_at = now() "
                         "where id = %s and status = 'running'",
                         (self.job_id,),
                     )
-            except Exception:
-                # A failed heartbeat must not kill the job. If the database is
-                # unreachable the lease will expire and the job is requeued,
-                # which is the designed outcome.
-                pass
+                except Exception:
+                    # A failed heartbeat must not kill the job. If the database
+                    # is unreachable the lease expires and the job is requeued,
+                    # which is the designed outcome. Discard the connection so a
+                    # stale socket is not retried forever.
+                    if conn is not None:
+                        try:
+                            conn.close()
+                        except Exception:
+                            pass
+                        conn = None
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
 
     def __enter__(self) -> "Heartbeat":
         self._thread = threading.Thread(target=self._beat, daemon=True)
@@ -125,7 +176,15 @@ def finish(
     status: str,
     wall_clock_s: float,
     error: Optional[str] = None,
+    compute_s: Optional[float] = None,
 ) -> None:
+    """Close the job row out.
+
+    `compute_s` is inference only and arrives from the handler, which is the
+    only layer that can tell model time from decode and database time. It stays
+    null when a handler does not report it, because a compute figure that is
+    silently the wall clock is worse than none.
+    """
     state.check_transition(state.RUNNING, status)
     mem_mb, mem_source = peak_memory()
     conn.execute(
@@ -134,16 +193,28 @@ def finish(
            set status        = %s,
                finished_at   = now(),
                wall_clock_s  = %s,
+               compute_s     = %s,
                peak_mem_mb   = %s,
                peak_mem_source = %s,
                hardware      = %s,
+               db_region     = %s,
                error         = %s,
                claimed_by    = null,
                claimed_at    = null,
                heartbeat_at  = null
          where id = %s
         """,
-        (status, wall_clock_s, mem_mb, mem_source, hardware_label(), error, job_id),
+        (
+            status,
+            wall_clock_s,
+            compute_s,
+            mem_mb,
+            mem_source,
+            hardware_label(),
+            db_region(),
+            error,
+            job_id,
+        ),
     )
     conn.commit()
 
@@ -165,7 +236,7 @@ def run_one(conn: psycopg.Connection, worker: str, kinds: Optional[list[str]] = 
                 f"no handler registered for job kind {job['kind']!r}"
             )
         with Heartbeat(job["id"], heartbeat_interval):
-            handler(job)
+            result = handler(job)
     except Exception:
         finish(
             conn,
@@ -176,7 +247,17 @@ def run_one(conn: psycopg.Connection, worker: str, kinds: Optional[list[str]] = 
         )
         return True
 
-    finish(conn, job["id"], state.SUCCEEDED, time.perf_counter() - started)
+    # Handlers report inference time under `compute_s` in their result. A
+    # handler that does not report it leaves the column null rather than having
+    # the wall clock stand in for it.
+    compute_s = (result or {}).get("compute_s") if isinstance(result, dict) else None
+    finish(
+        conn,
+        job["id"],
+        state.SUCCEEDED,
+        time.perf_counter() - started,
+        compute_s=compute_s,
+    )
     return True
 
 
@@ -206,11 +287,20 @@ def loop(
 
 
 def main() -> int:
+    # Importing the handler module is what runs its @register decorators. Without
+    # this, `python -m src.worker.runner` starts a worker with an empty HANDLERS
+    # and fails every job it claims with "no handler registered", which is the
+    # documented command failing at the documented task. Imported here rather
+    # than at module scope because handlers pulls in torch and cv2, and the
+    # queue tests import this module without wanting either.
+    from src.worker import handlers  # noqa: F401
+
     kinds_raw = os.environ.get("WORKER_KINDS")
     kinds = [k.strip() for k in kinds_raw.split(",")] if kinds_raw else None
     print(
         f"worker {worker_identity()} on {hardware_label()}, "
-        f"kinds={kinds or 'all'}",
+        f"kinds={kinds or 'all'}, db_region={db_region()}, "
+        f"handlers={sorted(HANDLERS)}",
         flush=True,
     )
     loop(kinds)

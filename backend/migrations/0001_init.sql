@@ -175,26 +175,27 @@ returns frame_sets
 language plpgsql
 as $$
 declare
-  result frame_sets;
-  n int;
+  v_frame_set    frame_sets;
+  v_member_count int;
 begin
-  select count(*) into n from frame_set_members where frame_set_id = p_frame_set_id;
-  if n = 0 then
+  select count(*) into v_member_count
+    from frame_set_members where frame_set_id = p_frame_set_id;
+  if v_member_count = 0 then
     raise exception 'frame set % has no members, so it names nothing', p_frame_set_id;
   end if;
 
   update frame_sets
-     set frame_count = n,
+     set frame_count = v_member_count,
          digest      = frame_set_digest(p_frame_set_id),
          frozen_at   = now()
    where id = p_frame_set_id
      and frozen_at is null
-  returning * into result;
+  returning * into v_frame_set;
 
-  if result.id is null then
+  if v_frame_set.id is null then
     raise exception 'frame set % is already frozen or does not exist', p_frame_set_id;
   end if;
-  return result;
+  return v_frame_set;
 end;
 $$;
 
@@ -205,18 +206,26 @@ returns trigger
 language plpgsql
 as $$
 declare
-  target uuid;
+  -- v_ prefix on every declared variable, in this function and every other
+  -- trigger here. An unprefixed name resolves ambiguously the moment the table
+  -- being queried gains a column that matches it, and PL/pgSQL reports that as
+  -- a runtime error rather than anything the parser can catch. This function
+  -- was correct only because frame_sets happens to have no column called
+  -- `target`; its twin over label_sets was not, because label_sets does.
+  v_frame_set_id uuid;
 begin
   -- OLD is unassigned during INSERT and NEW during DELETE, and reading a field
   -- of either one raises rather than returning null. Branch on TG_OP.
   if tg_op = 'DELETE' then
-    target := old.frame_set_id;
+    v_frame_set_id := old.frame_set_id;
   else
-    target := new.frame_set_id;
+    v_frame_set_id := new.frame_set_id;
   end if;
 
-  if exists (select 1 from frame_sets where id = target and frozen_at is not null) then
-    raise exception 'frame set % is frozen; its membership cannot change', target;
+  if exists (select 1 from frame_sets
+              where id = v_frame_set_id and frozen_at is not null) then
+    raise exception 'frame set % is frozen; its membership cannot change',
+      v_frame_set_id;
   end if;
 
   if tg_op = 'DELETE' then
@@ -264,9 +273,23 @@ create table jobs (
   model_version text,
   config        jsonb not null default '{}',
   hardware      text,                     -- free-text machine label
+  -- The database's region, stamped from the environment. A condition of any
+  -- latency claim in exactly the way `hardware` is: wall_clock_s includes every
+  -- round trip the handler made, so a job run against a database on the far
+  -- side of the country is partly measuring geography. Measured here at 76.6 ms
+  -- median round trip to us-west-2 against 15.2 ms to us-east-1, which is the
+  -- reason both projects were moved. Without this column that difference is
+  -- invisible in the row and unsubtractable afterwards.
+  db_region     text,
   started_at    timestamptz,
   finished_at   timestamptz,
   wall_clock_s  numeric,
+  -- Inference only, excluding video decode, database round trips and setup.
+  -- wall_clock_s answers "how long did the job take"; this answers "how much of
+  -- that was the model", which is the only one of the two that is comparable
+  -- across machines and regions. Phase 2 needs the split to tell a slow model
+  -- from a slow pipeline.
+  compute_s     numeric check (compute_s is null or compute_s >= 0),
   peak_mem_mb   numeric,
   -- Added in Phase 1. Peak GPU allocation and peak host RSS are different
   -- quantities and a column holding whichever one was available is not a
@@ -338,7 +361,7 @@ returns jobs
 language plpgsql
 as $$
 declare
-  claimed jobs;
+  v_job jobs;
 begin
   with candidate as (
     select id
@@ -358,9 +381,9 @@ begin
          attempts     = j.attempts + 1
     from candidate c
    where j.id = c.id
-  returning j.* into claimed;
+  returning j.* into v_job;
 
-  return claimed;
+  return v_job;
 end;
 $$;
 
@@ -503,17 +526,23 @@ returns trigger
 language plpgsql
 as $$
 declare
-  target uuid;
+  -- Named v_label_set_id, not `target`. `label_sets.target` is a column, so the
+  -- unprefixed name made the exists() below raise AmbiguousColumn on every
+  -- label write, frozen or not. The effect was that no label could be inserted
+  -- at all and the trigger looked like it was refusing correctly.
+  v_label_set_id uuid;
 begin
   -- Same OLD/NEW hazard as the frame set trigger above.
   if tg_op = 'DELETE' then
-    target := old.label_set_id;
+    v_label_set_id := old.label_set_id;
   else
-    target := new.label_set_id;
+    v_label_set_id := new.label_set_id;
   end if;
 
-  if exists (select 1 from label_sets where id = target and frozen_at is not null) then
-    raise exception 'label set % is frozen; labels cannot be added or changed', target;
+  if exists (select 1 from label_sets
+              where id = v_label_set_id and frozen_at is not null) then
+    raise exception 'label set % is frozen; labels cannot be added or changed',
+      v_label_set_id;
   end if;
 
   if tg_op = 'DELETE' then
@@ -584,25 +613,44 @@ comment on column eval_runs.eligible_n is
 
 -- A number cannot be written against a set that could still change, and it
 -- cannot claim to have scored more items than the set contains.
+-- security definer, because this check must not depend on whether the calling
+-- role can see the frame set. Without it the lookup below is filtered by RLS:
+-- an anon session, which has no select policy on frame_sets, found nothing and
+-- was told a frozen set "is not frozen". The guard was reporting the caller's
+-- visibility rather than the set's state. The four ownership helpers in
+-- 0002_rls.sql are definer for the same reason.
+--
+-- search_path is pinned because a definer function that resolves names through
+-- the caller's search_path is an escalation: the caller chooses which
+-- `frame_sets` this reads. pg_catalog first, then public, and nothing else.
 create or replace function eval_runs_need_a_frozen_frame_set()
 returns trigger
 language plpgsql
+security definer
+set search_path = pg_catalog, public
 as $$
 declare
-  fs frame_sets;
+  v_frame_set frame_sets;
 begin
-  select * into fs from frame_sets where id = new.frame_set_id;
+  select * into v_frame_set from frame_sets where id = new.frame_set_id;
 
-  if fs.frozen_at is null then
+  -- One message for "does not exist" and for "exists but is not frozen".
+  -- Distinguishing them would make a definer trigger an existence oracle:
+  -- a caller who cannot select frame_sets could otherwise probe for ids by
+  -- reading which error came back. Neither case may write a number, so the
+  -- caller does not need to be told which one it hit.
+  if v_frame_set.id is null or v_frame_set.frozen_at is null then
     raise exception
-      'frame set % is not frozen; a number cannot name a set that can still change',
+      'frame set % is not available as a frozen set; a number cannot name a set that is missing or can still change',
       new.frame_set_id;
   end if;
 
-  if coalesce(new.eligible_n, new.denominator) > fs.frame_count then
+  if coalesce(new.eligible_n, new.denominator) > v_frame_set.frame_count then
     raise exception
       'eligible_n % exceeds the % frames in frame set %',
-      coalesce(new.eligible_n, new.denominator), fs.frame_count, new.frame_set_id;
+      coalesce(new.eligible_n, new.denominator),
+      v_frame_set.frame_count,
+      new.frame_set_id;
   end if;
 
   return new;
@@ -614,24 +662,34 @@ before insert or update on eval_runs
 for each row execute function eval_runs_need_a_frozen_frame_set();
 
 -- Contamination guard, in the database rather than only in code. Hard rule 5.
+--
+-- security definer for a stronger reason than the frozen set check. This one
+-- looks for train footage, and RLS or a missing grant makes the lookup return
+-- nothing, which this function reads as "clean". It fails OPEN: the guard would
+-- pass a contaminated frame set precisely when the caller cannot see the videos
+-- that contaminate it. A guard whose failure mode is silent approval is worse
+-- than no guard, because the row it lets through carries the guard's authority.
+-- search_path pinned for the same reason as above.
 create or replace function eval_runs_exclude_train_footage()
 returns trigger
 language plpgsql
+security definer
+set search_path = pg_catalog, public
 as $$
 declare
-  offending text;
+  v_offending text;
 begin
   select string_agg(distinct v.source_ref, ', ')
-    into offending
+    into v_offending
     from frame_set_members m
     join videos v on v.id = m.video_id
    where m.frame_set_id = new.frame_set_id
      and v.in_tthq_split = 'train';
 
-  if offending is not null then
+  if v_offending is not null then
     raise exception
       'frame set % contains TTHQ train footage (%); evaluation on it is contaminated',
-      new.frame_set_id, offending;
+      new.frame_set_id, v_offending;
   end if;
   return new;
 end;

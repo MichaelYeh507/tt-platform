@@ -462,9 +462,30 @@ insert into claim_gates (metric, min_n, rationale) values
 ```
 
 **Row-level security.** RLS on every user-owned table. Policy: a profile reads
-and writes rows it created, plus rows on matches shared with it. `eval_runs` and
-`claim_gates` are readable by all authenticated users and writable only by the
-harness service role, so numbers cannot be edited from the UI.
+and writes the rows it created, and nothing else. `eval_runs` and `claim_gates`
+are readable by all authenticated users and writable only by the harness service
+role, so numbers cannot be edited from the UI.
+
+**Sharing is owner only, and that is a decision rather than a gap.** An earlier
+draft of this paragraph read "plus rows on matches shared with it". No table ever
+expressed that clause, `0002_rls.sql` flagged the discrepancy, and it is now
+resolved in favour of the narrower behaviour: a match is visible to the profile
+that created it and to no one else.
+
+The limitation, stated rather than hidden. Two coaches cannot look at the same
+match. There is no invite, no team, no role above `analyst` that widens read
+access, and no unlisted link. A second person needs a second import.
+
+Why it stops there. Sharing is a permission surface, and a permission surface is
+only as good as the tests behind it: every table reachable from `matches` needs
+a policy that admits the share and refuses everything adjacent to it, which is
+roughly the whole schema tested twice. That cost lands in Phase 5, which §13
+schedules last and §15 protects by putting Phase 4 ahead of it, so it is the
+work most exposed if the window closes early. A middle option, an unguessable
+public link, is specifically rejected: it reads as a small feature and is
+actually an unauthenticated read path to pipeline output, which is the same test
+burden with the failure mode moved from "cannot share" to "shared with everyone".
+Owner only is the version that is fully enforced and fully tested.
 
 **Resolved in Phase 1: the split grain problem.** `videos.in_tthq_split` holds
 one value per video, but TTHQ splits videos 01, 03 and 10 at frame level. All
@@ -810,20 +831,38 @@ Time box: August window at daily intensity, hard checkpoint at semester start.
       overlap. Not asserted until checked
 - [ ] `ENGINEERING-STANDARDS.md` Part 4 is stale: USATT listed as "Recommended next"
       after rejection, RAG entry predates the SEC plan, this project absent
-- [ ] **Fused normalise pass, unexplored.** Preprocessing currently runs
-      `x / 255`, `x - mean`, `x / std` as three passes in float32. Folding them
-      into `x * (1 / (255 * std)) - mean / std` removes two passes over the
-      largest array in the pipeline, on top of the 1.71x already measured. Not
-      attempted: it changes the operation order and therefore the rounding, so
-      the bit for bit equivalence argument in `REPRO-RESULTS.md` section 3 would
-      have to be rebuilt rather than reused. Recorded as unexplored, not as
-      rejected
-- [ ] **Table geometry as an outlier factor, untested.** Whether a mislocalized
-      ball sits near a table edge or line is the natural next hypothesis, since a
-      white table line is another small bright object and the confirmed failure
-      mode is small bright round distractors. It could not be tested on the TTHQ
-      test split: table keypoints are annotated on very few frames, and only
-      **2 of the 43 outliers** and 3 of the 700 others carry any. Testing it
-      needs either a corpus with denser keypoint annotation or a calibration
-      step that infers table geometry per frame, which is Phase 2 work.
-      Untested, not a null result
+- [x] **Fused normalise pass. Declined 2026-08-11**, not deferred. Folding
+      `x / 255`, `x - mean`, `x / std` into `x * (1 / (255 * std)) - mean / std`
+      removes two passes over the largest array in the pipeline. The original
+      objection, that it changes the rounding, does not survive: the float32
+      change already changed the rounding and shipped on evidence, at 1.064e-03
+      px maximum delta with zero visibility flips and identical PCK numerators.
+      The operative reason is priority. Phase 2 processes clips rather than full
+      matches, so the 1.71x already measured is sufficient and the saving is time
+      nobody is waiting on. Reopens only if Phase 2 volume becomes full matches,
+      and at that size the answer is batching and GPU utilisation rather than one
+      fewer pass. Reasoning in `REPRO-RESULTS.md` section 3
+- [x] **Table geometry as an outlier factor. Closed 2026-08-11 as unanswerable,
+      not as answered.** Whether a mislocalized ball sits near a table edge or
+      line is the natural next hypothesis, since a white table line is another
+      small bright object. It cannot be tested on the TTHQ test split: only
+      **2 of the 43 outliers** and 3 of the 700 others carry any table keypoint
+      annotation, and n=2 supports no result in either direction. It was never a
+      judgement call waiting to be made. Reopens in Phase 2 on one condition,
+      that keypoints exist for the frames in question, from denser annotation or
+      from the per frame calibration built for the homography. Untested, and
+      still not a null result. Reasoning in `FAILURE-MODES.md` section 2
+- [x] **Distractor filter, and the band it must not use. Decided 2026-08-11.**
+      The y-band plus temporal continuity filter is deferred to Phase 2, and the
+      literal 330 to 715 does not go with it. That interval is the observed range
+      of correct predictions on the 743 evaluation frames, so it is a parameter
+      fitted to the evaluation set and no figure produced with it is reportable,
+      whenever it is measured. The threshold has to come from held-out footage or
+      from table calibration as a physical prior. Note that the first reason
+      recorded for deferring, that building the filter would contaminate the
+      reproduction number, was wrong: that number is measured and closed.
+      Reasoning in `FAILURE-MODES.md` section 4a
+- [x] **Match sharing. Decided 2026-08-11: owner only**, with the limitation
+      stated in §6 rather than left as a gap. No invite flow, no team, and
+      specifically no unguessable public link, which is an unauthenticated read
+      path to pipeline output rather than a smaller feature

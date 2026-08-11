@@ -4,9 +4,16 @@ One helper, deliberately. The worker needs a real connection to hold a
 transaction open across `FOR UPDATE SKIP LOCKED`, so there is no pooling layer
 and no ORM between it and the queue.
 
-`DATABASE_URL` is the direct Postgres connection string, not the Supabase REST
-endpoint. The distinction matters: row locking is a database feature and PostgREST
-does not expose it.
+`DATABASE_URL` is a Postgres connection string, not the Supabase REST endpoint.
+The distinction matters: row locking is a database feature and PostgREST does not
+expose it.
+
+Either the direct connection or the session pooler on 5432 works. The transaction
+pooler on 6543 does not, and the reason is not the row lock: `FOR UPDATE SKIP
+LOCKED` holds inside a transaction and a transaction stays on one connection
+under either mode. It is that transaction pooling returns the connection at every
+commit, discarding session state, and psycopg prepares a statement once it
+repeats, which the claim loop does by design.
 """
 
 from __future__ import annotations
@@ -48,9 +55,11 @@ def require_database_url() -> str:
     if not url:
         raise RuntimeError(
             "DATABASE_URL is not set. Copy backend/.env.example to backend/.env "
-            "and fill in the direct Postgres connection string from Supabase "
-            "Settings, API. The pooled REST URL will not work: the worker needs "
-            "FOR UPDATE SKIP LOCKED."
+            "and fill in a Postgres connection string from Supabase Settings, "
+            "API: the direct connection or the session pooler on 5432. The REST "
+            "URL will not work, because the worker needs FOR UPDATE SKIP LOCKED, "
+            "and the transaction pooler on 6543 drops the session state psycopg "
+            "relies on."
         )
     return url
 

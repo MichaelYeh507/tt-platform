@@ -14,9 +14,13 @@
 --    evidence page can be trusted: there is no code path from a browser session
 --    to a row in eval_runs.
 --
--- Not implemented here: sharing a match with another profile. Spec section 6
--- describes it in one clause and no table expresses it. Raised in
--- PHASE1-RESULTS.md rather than invented.
+-- Sharing a match with another profile is not implemented, and will not be.
+-- Spec section 6 once described it in one clause that no table expressed; that
+-- clause is now gone and the narrower behaviour is the decision. A match is
+-- visible to its creator and to nobody else. The limitation is stated in spec
+-- section 6 rather than left for a reader to discover. An unguessable public
+-- link was considered and rejected there: it is an unauthenticated read path to
+-- pipeline output wearing a smaller name.
 
 begin;
 
@@ -151,6 +155,24 @@ create policy "frame sets readable" on frame_sets
 
 create policy "frame set members readable" on frame_set_members
   for select using (auth.role() = 'authenticated');
+
+-- The other half of the same guarantee, deliberately here rather than in the
+-- grants block below.
+--
+-- `service_role` has BYPASSRLS, and bypassing RLS exempts it from policies, not
+-- from privilege checks. Those are two separate gates and the role was passing
+-- the first while failing the second: Supabase provisions its table grants at
+-- project creation, the test fixture drops the public schema, and everything
+-- created afterwards by 0001 belongs to the migration owner with no grant to
+-- service_role at all. The harness could not write eval_runs.
+--
+-- This grant is load bearing for the claim these four tables exist to make.
+-- Without it the pair "nothing holding a browser session can write a number,
+-- and the harness can" is only half true, and the half that fails is the half
+-- that makes the evidence page possible. It sits next to the policies because
+-- reading the policies alone tells you the wrong thing.
+grant select, insert, update, delete on eval_runs, claim_gates, frame_sets,
+  frame_set_members to service_role;
 
 -- ============ grants ============
 -- Supabase grants these to anon and authenticated by default. They are restated

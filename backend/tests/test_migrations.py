@@ -73,6 +73,31 @@ def test_every_plpgsql_body_parses(name):
         parse_plpgsql_json(body)  # raises ParseError on a bad body
 
 
+@pytest.mark.parametrize(
+    "name", ["0000_local_auth_shim.sql", "0001_init.sql", "0002_rls.sql"]
+)
+def test_every_do_block_parses(name):
+    """`do $$ ... $$` bodies, which the test above does not reach.
+
+    It looks only for `create or replace function`, so an anonymous block was
+    invisible to both parsers: the SQL grammar treats the body as an opaque
+    string and nothing else was reading it. The shim's refusal lives in one of
+    these and has to be correct the first time it runs, on a database where
+    being wrong is unrecoverable.
+    """
+    pytest.importorskip("pglast", reason="pglast is not installed")
+    from pglast.parser import parse_plpgsql_json
+
+    sql = (MIGRATIONS / name).read_text(encoding="utf-8")
+    for body in re.findall(r"do \$\$(.*?)\$\$", sql, re.DOTALL | re.IGNORECASE):
+        parse_plpgsql_json(f"do $${body}$$;")
+
+
+def test_the_shim_refusal_is_a_do_block_that_the_parser_sees():
+    """Guards the test above against the shim's refusal moving out of reach."""
+    assert re.search(r"do \$\$.*?raise exception.*?\$\$", SHIM, re.DOTALL)
+
+
 # ------------------------------------------------------------ it is consistent
 
 def test_the_migration_creates_the_tables_the_spec_describes():
@@ -136,10 +161,118 @@ def test_the_claim_loop_uses_skip_locked():
     assert INIT.count("for update skip locked") == 2
 
 
+SHIM = (MIGRATIONS / "0000_local_auth_shim.sql").read_text(encoding="utf-8")
+
+
+def _statements_only(sql: str) -> str:
+    """Strip `--` comments, so a test cannot match the prose describing the code.
+
+    Naive about `--` inside string literals. No migration here has one, and a
+    test that silently matched a comment is the failure this exists to stop.
+    """
+    return "\n".join(line.split("--")[0] for line in sql.splitlines())
+
+
+SHIM_SQL = _statements_only(SHIM)
+
+
 def test_the_local_auth_shim_says_it_is_local_only():
-    shim = (MIGRATIONS / "0000_local_auth_shim.sql").read_text(encoding="utf-8")
-    assert "FOR LOCAL POSTGRES ONLY" in shim
-    assert "Never run this against Supabase" in shim
+    assert "FOR LOCAL POSTGRES ONLY" in SHIM
+    assert "Never run this against Supabase" in SHIM
+
+
+def test_the_local_auth_shim_refuses_to_run_on_supabase():
+    """A comment is not a guard.
+
+    The test above asserts the file says it is local only, which protects
+    nobody. This one asserts the file refuses, at apply time, on any database
+    that looks like Supabase, whatever applied it and for whatever reason.
+    """
+    refusal = SHIM_SQL.split("create schema if not exists auth")[0]
+    assert "raise exception" in refusal, "the refusal must abort, not warn"
+    assert "supabase_admin" in refusal
+    assert "encrypted_password" in refusal
+    assert "'storage'" in refusal
+
+
+def test_the_shim_requires_an_explicit_opt_in_and_so_fails_closed():
+    """The marker checks are a denylist and a denylist fails open.
+
+    If Supabase renames a schema or drops a role, a guard that only looks for
+    Supabase markers stops firing and the shim applies. The opt-in inverts that:
+    nothing on a Supabase project sets `tt.allow_local_shim`, so refusing is the
+    default and a third party changing something cannot turn the guard off.
+    """
+    refusal = SHIM_SQL.split("create schema if not exists auth")[0]
+    assert "tt.allow_local_shim" in refusal
+    assert "current_setting('tt.allow_local_shim', true)" in refusal
+    assert "<> 'yes'" in refusal, "the check must be for the opt-in being absent"
+
+
+def test_the_opt_in_is_checked_before_the_marker_denylist():
+    """Order encodes which one is the mechanism.
+
+    The opt-in has to be the gate. If the markers were checked first, a Supabase
+    rename would reach the shim before anything asked whether this was meant to
+    be local.
+    """
+    refusal = SHIM_SQL.split("create schema if not exists auth")[0]
+    assert refusal.index("tt.allow_local_shim") < refusal.index("supabase_admin")
+
+
+def test_the_shim_refuses_before_it_replaces_anything():
+    """Order matters more than presence.
+
+    A refusal after `create or replace function auth.uid()` would abort a
+    transaction that had already redefined identity. It is inside a transaction
+    so it would roll back, but relying on that is relying on the file staying
+    transactional. The refusal comes first.
+    """
+    assert SHIM_SQL.index("raise exception") < SHIM_SQL.index(
+        "create or replace function auth.uid"
+    )
+
+
+def test_the_shim_does_not_use_its_own_auth_users_as_the_signal():
+    """It creates that table itself, so it would refuse on the second local run.
+
+    The detection has to key on objects Supabase has and the shim never makes.
+    """
+    refusal = SHIM_SQL.split("create schema if not exists auth")[0]
+    assert "from auth.users" not in refusal
+
+
+def test_the_fixture_applies_migrations_by_name_and_never_by_glob():
+    """The second of the two protections around the shim.
+
+    If the fixture ever globs `migrations/`, it picks up 0000 and applies it in
+    order, including against Supabase. This pins the explicit list. The shim's
+    own refusal is the first protection; neither is meant to be the only one.
+    """
+    source = (Path(__file__).resolve().parent / "conftest.py").read_text(encoding="utf-8")
+
+    body = source.split("def schema(")[1].split("\ndef ")[0]
+    assert ".glob(" not in body, "the schema fixture must not glob migrations/"
+    assert "SCHEMA_MIGRATIONS" in body
+
+    from conftest import LOCAL_ONLY_SHIM, SCHEMA_MIGRATIONS
+
+    assert SCHEMA_MIGRATIONS == ("0001_init.sql", "0002_rls.sql")
+    assert LOCAL_ONLY_SHIM not in SCHEMA_MIGRATIONS
+
+
+def test_the_fixture_checks_identity_after_applying_to_supabase():
+    """The empirical check, run every session rather than once by hand.
+
+    Reading auth.uid()'s prosrc is the only way to tell a real Supabase identity
+    function from the shim's after the fact, because both are named auth.uid()
+    and dropping the public schema leaves either one standing.
+    """
+    source = (Path(__file__).resolve().parent / "conftest.py").read_text(encoding="utf-8")
+    assert "request.jwt.claims" in source
+    assert "_assert_identity_is_not_the_shim" in source
+    body = source.split("def schema(")[1].split("\ndef ")[0]
+    assert "_assert_identity_is_not_the_shim(conn)" in body
 
 
 def test_no_migration_contains_an_em_dash():

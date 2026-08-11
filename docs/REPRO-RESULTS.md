@@ -380,9 +380,33 @@ the saving while leaving every other test green.
 ### What was not done
 
 Fusing the normalise into a single pass, `x * (1 / (255 * std)) - mean / std`,
-would cut another pass over the data. Not implemented: it changes the operation
-order and therefore the rounding, and the brief was to normalise in float32, not
-to rewrite the arithmetic. Recorded as unexplored, not as rejected.
+would cut another pass over the data. Not implemented at the time, on the
+grounds that it changes the operation order and therefore the rounding, and that
+the brief was to normalise in float32 rather than to rewrite the arithmetic.
+Recorded then as unexplored, not rejected.
+
+**Closed as declined on 2026-08-11.** Two corrections to the paragraph above.
+
+**Rounding risk was the wrong objection, and the table in this section is what
+disproves it.** Changed rounding is not a reason on its own, because the float32
+change already altered rounding and shipped: 1.064e-03 px maximum coordinate
+delta, zero visibility flips, and PCK numerators identical to upstream at all
+four tolerances. The bar this project actually applies is not "does the
+arithmetic change" but "does the measurement change, and can that be shown". A
+fused pass would have to clear that bar again, which is work, but it is not a
+reason to expect failure.
+
+**The real reason is priority, and it turns on a number that now exists.** Phase
+2 processes clips, not full matches. At clip scale the 1.71x already measured is
+sufficient, so the remaining pass costs nothing anyone is waiting on. Spending
+the equivalence argument a second time to save time no one needs is the wrong
+trade while the schema is the critical path.
+
+Declined rather than deferred, because the conditions are unlikely to return: it
+reopens only if Phase 2 volume changes from clips to full matches. In that case
+a fused normalise is the wrong lever anyway, since a workload that large is
+answered by batching and GPU utilisation rather than by removing one pass over
+an array.
 
 ---
 

@@ -12,6 +12,7 @@ and writing rows, and detection is the only stage the project can already do.
 from __future__ import annotations
 
 import os
+import time
 from collections import deque
 from pathlib import Path
 from typing import Optional
@@ -94,6 +95,11 @@ def detect(job: dict) -> dict:
     rows: list[tuple] = []
     written = 0
     index = start
+    # Inference only. Excludes video decode, the batch flushes and connection
+    # setup, which is the whole point: wall_clock_s already covers those and a
+    # compute figure that quietly includes them is not comparable across
+    # machines or regions.
+    compute_s = 0.0
 
     try:
         with connect() as conn:
@@ -107,7 +113,9 @@ def detect(job: dict) -> dict:
                 if len(window) < 3:
                     continue
 
+                _t0 = time.perf_counter()
                 x, y, visible = engine.predict_triplet(list(window), list(keys))
+                compute_s += time.perf_counter() - _t0
                 # The centre frame of the triplet, which is one behind the last
                 # frame read.
                 centre = index - 2
@@ -128,6 +136,7 @@ def detect(job: dict) -> dict:
         "frames_read": index - start,
         "engine": engine.describe(),
         "media": path.name,
+        "compute_s": round(compute_s, 6),
     }
 
 

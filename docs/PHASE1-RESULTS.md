@@ -328,9 +328,16 @@ Into spec section 16, so they stop living in scratch files:
   order and therefore the rounding, so the bit for bit equivalence argument in
   `REPRO-RESULTS.md` section 3 would have to be rebuilt rather than reused.
   Unexplored, not rejected.
+  **Since closed as declined, 2026-08-11.** The rounding objection above does not
+  hold, because the float32 change already changed the rounding and shipped on
+  evidence. The operative reason is priority: Phase 2 processes clips, so 1.71x
+  is sufficient. See `REPRO-RESULTS.md` section 3 and spec §16.
 - **Table geometry as an outlier factor, untested.** Only **2 of the 43**
   outliers and 3 of the 700 others carry any table keypoint annotation. Untested,
   not a null result.
+  **Since closed, 2026-08-11, as unanswerable rather than answered.** n=2 supports
+  nothing either way, so there was no judgement call pending. Reopens in Phase 2
+  if keypoints exist for those frames. See `FAILURE-MODES.md` section 2.
 
 Into `FAILURE-MODES.md` as section 3a, stated as a principle rather than as a
 note about one video: **median error and outlier rate can rank the same sources
@@ -345,22 +352,33 @@ downstream purpose decides which one is right.
 
 ## Tests
 
-**176 collected. 123 pass with no database; the remaining 53 need one and skip
+**195 collected. 142 pass with no database; the remaining 53 need one and skip
 cleanly without it**, saying why rather than silently vanishing.
+
+Measured with `TTHQ_ANN_DIR` pointing at the annotation archive and
+`TEST_DATABASE_URL` unset. Without `TTHQ_ANN_DIR` a further 11 skip, for a
+different reason and with a different message, so a bare `pytest -q` on a fresh
+clone reports 132 passed and 63 skipped rather than a failure.
 
 | Module | Tests | Needs a database |
 |---|---|---|
 | `test_worker_state.py` | 28 | no |
 | `test_wilson.py` | 24 | no |
 | `test_schema.py` | 21 | yes |
-| `test_rls.py` | 17 | yes |
+| `test_db_guard.py` | 19 | no |
 | `test_corpus.py` | 17 | no |
+| `test_rls.py` | 17 | yes |
 | `test_jobs_db.py` | 15 | yes |
 | `test_frame_set.py` | 15 | no |
 | `test_migrations.py` | 14 | no |
 | `test_eval_run.py` | 13 | no |
 | `test_tthq_split.py` | 6 | no |
 | `test_ball_detector.py` | 6 | no |
+
+`test_db_guard.py` is new since the phase was written. It tests the decision to
+connect rather than anything the connection does, which is why it needs no
+database: the guard has to be correct on a machine that has never reached one.
+See the note below.
 
 Against the spec's target of 60 to 80 at this surface area, 176 is over. That is
 not padding: 53 of them are the database contract, which did not exist before
@@ -396,15 +414,28 @@ top of that section says the migration wins if they disagree.
 ## Items to raise
 
 1. **Match sharing is specified in one clause and has no table.** Spec section 6
-   says a profile reads "rows it created, plus rows on matches shared with it".
-   Nothing expresses the second half. RLS is implemented as own rows only.
+   said a profile reads "rows it created, plus rows on matches shared with it".
+   Nothing expressed the second half. RLS is implemented as own rows only.
    Inventing a sharing model means deciding invite flow, roles and revocation,
    which is product design rather than Phase 1 plumbing. **Raised, not built.**
+
+   **Resolved 2026-08-11 in favour of the implementation: owner only.** The
+   clause is deleted from spec section 6 and replaced by an explicit statement of
+   the limitation, so that two coaches being unable to open the same match is a
+   documented boundary rather than a missing feature. An unguessable public link
+   was considered and rejected: it carries the same test burden as real sharing
+   while moving the failure mode from "cannot share" to "shared with everyone".
 
 2. **`players` is owned, not shared.** A consequence of item 1. Two analysts
    currently cannot see the same player row, which is almost certainly wrong for
    the product but is the honest reading of the spec as written. It should be
    decided together with item 1 rather than guessed at separately.
+
+   **Resolved with item 1 and inherits its answer.** Owned, not shared. This is
+   the least comfortable consequence of that decision and it is the reason the
+   limitation is stated in the spec rather than only in the migration: a reader
+   who wants shared player rows should find out from the specification, not from
+   an empty result set.
 
 3. **The SQL has been parsed, not executed.** Every migration parses under the
    real Postgres grammar and every PL/pgSQL body under the real PL/pgSQL parser,
@@ -440,3 +471,34 @@ python -m src.worker.runner
 The scratch database must be separate from the real one. The fixture drops and
 recreates the public schema, which is why it reads its own variable and not
 `DATABASE_URL`.
+
+**That separation is now enforced rather than trusted.** A differently spelled
+variable is a convention, and a convention does not survive one paste into the
+wrong line. `scratch_database_url` in `tests/conftest.py` compares the two URLs
+and raises before any DDL runs, and because it is called while the module is
+imported the session stops during collection with no test having executed.
+`tests/test_db_guard.py` covers it in 19 tests that need no database.
+
+The comparison is on the Supabase project ref, not the host, and the distinction
+matters more with the pooler than without it:
+
+| Pair | Same database | Would a host comparison say so |
+|---|---|---|
+| Session and transaction pooler, one project | yes | no, the port differs |
+| Direct and session pooler, one project | yes | no, the host differs |
+| Session pooler, two different projects | no | **yes, and wrongly** |
+
+The last row is the one that matters. Every Supabase project in a region reaches
+the session pooler through the same hostname,
+`aws-0-<region>.pooler.supabase.com`, and the ref is carried in the username as
+`postgres.<ref>`. A host comparison would reject a correctly configured pair,
+which is how a guard gets switched off. Where neither URL yields a ref the check
+falls back to host, port and database name and treats an unresolvable pair as the
+same database, because a refused test run is cheaper than a dropped schema.
+
+**Still not covered.** The guard compares the scratch URL against `DATABASE_URL`.
+It cannot help if `DATABASE_URL` is unset and the main connection string is
+pasted into `TEST_DATABASE_URL` alone, because then nothing in the environment
+says what the main database is. Closing that would mean refusing to drop a schema
+that contains rows in `eval_runs`, which is a check on the target rather than on
+the environment. Worth doing and not done here.

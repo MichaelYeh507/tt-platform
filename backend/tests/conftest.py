@@ -10,6 +10,17 @@ rather than DATABASE_URL: a fixture that resets a schema must never be one
 misread environment away from resetting a real one. Point it at a scratch
 database, never at anything holding measurements.
 
+A separate variable name is a convention, and a convention is not a guard, so
+`scratch_database_url` refuses to return a URL that points at the same database
+as DATABASE_URL and the session stops before any DDL runs. The comparison is on
+the Supabase project ref rather than on the host, because the two are not the
+same test. Both projects reach the session pooler through one shared hostname,
+`aws-0-<region>.pooler.supabase.com`, with the ref carried in the username as
+`postgres.<ref>`; a direct connection carries it in the host as
+`db.<ref>.supabase.co`; and the session and transaction poolers for one project
+differ only by port. Comparing hosts would therefore both miss the real
+collision and reject two legitimately different projects.
+
 Without it every test in test_schema.py and test_rls.py skips, so `pytest -q` is
 still green on a laptop with no database, and the skips say why.
 
@@ -24,19 +35,157 @@ import os
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 import pytest
 
 MIGRATIONS = Path(__file__).resolve().parent.parent / "migrations"
 
+# Applied by name, in this order, and never by globbing the directory. A glob
+# would pick up 0000_local_auth_shim.sql, which must never reach Supabase: it
+# replaces auth.uid() with one that trusts an unsigned session variable, and
+# because auth is a separate schema, dropping public does not undo it. The shim
+# refuses to apply itself on a Supabase database, so this list is the second of
+# two independent protections rather than the only one.
+LOCAL_ONLY_SHIM = "0000_local_auth_shim.sql"
+SCHEMA_MIGRATIONS = ("0001_init.sql", "0002_rls.sql")
+
+
+def _main_database_url() -> str | None:
+    """DATABASE_URL, read the way the application reads it.
+
+    Goes through `src.db` so that a URL living only in `backend/.env` is still
+    visible here. Reading `os.environ` alone would leave the guard blind in the
+    exact layout `.env.example` recommends, where DATABASE_URL sits in the file
+    and TEST_DATABASE_URL is exported in the shell.
+
+    The import is lazy because `src.db` imports psycopg at module level and the
+    non database tests are meant to run without it. An ImportError means no
+    connection can be opened at all, so there is nothing for the guard to
+    protect and falling back to the environment is safe.
+    """
+    try:
+        from src.db import database_url
+    except ImportError:
+        return os.environ.get("DATABASE_URL") or None
+    return database_url()
+
+
+def _libpq_view(url: str) -> dict | None:
+    """What libpq will actually connect to, or None if psycopg is unavailable.
+
+    `urlsplit` and libpq disagree about URLs whose password contains an
+    unencoded `@`: Python splits the userinfo on the last one, libpq on the
+    first. A guard that reasons about a different host than the one the
+    connection uses is not a guard, so this is the authority and `urlsplit` is
+    only the cross check.
+    """
+    try:
+        from psycopg.conninfo import conninfo_to_dict
+    except ImportError:
+        return None
+    try:
+        return conninfo_to_dict(url)
+    except Exception:
+        return None
+
+
+def _reject_ambiguous(label: str, url: str) -> None:
+    """Refuse a URL the two parsers read differently.
+
+    This is always a broken connection string rather than a subtle one. The
+    usual cause is a password containing `@`, `#`, `/` or `?` pasted in raw.
+    """
+    view = _libpq_view(url)
+    if view is None:
+        return
+    libpq_host = (view.get("host") or "").lower()
+    split_host = (urlsplit(url).hostname or "").lower()
+    if libpq_host and split_host and libpq_host != split_host:
+        raise RuntimeError(
+            f"{label} is ambiguous: libpq reads the host as {libpq_host!r} "
+            f"while urlsplit reads it as {split_host!r}. The password almost "
+            "certainly contains an unencoded character that terminates URI "
+            "parsing. Percent encode it: @ becomes %40, # becomes %23, "
+            "$ becomes %24, / becomes %2F, ? becomes %3F, : becomes %3A. "
+            "Refusing rather than guessing, because the two readings point at "
+            "different databases and only one of them is the one that would be "
+            "connected to."
+        )
+
+
+def _project_ref(url: str) -> str | None:
+    """The Supabase project ref, or None for anything that is not Supabase.
+
+    The ref identifies the database. Host and port do not: see the module
+    docstring.
+    """
+    parts = urlsplit(url)
+    host = (parts.hostname or "").lower()
+    user = unquote(parts.username or "")
+
+    if host.startswith("db.") and host.endswith(".supabase.co"):
+        return host.split(".")[1]
+    if host.endswith(".pooler.supabase.com") and "." in user:
+        # postgres.<ref>, identical across the session and transaction poolers.
+        return user.split(".", 1)[1]
+    return None
+
+
+def _same_database(a: str, b: str) -> bool:
+    """Whether two connection strings reach the same database.
+
+    Conservative by construction: every branch that cannot prove two URLs are
+    distinct reports them as the same, because the cost of a false positive is
+    a skipped test run and the cost of a false negative is a dropped schema.
+    """
+    if a.strip() == b.strip():
+        return True
+
+    ref_a, ref_b = _project_ref(a), _project_ref(b)
+    if ref_a and ref_b:
+        return ref_a == ref_b
+
+    pa, pb = urlsplit(a), urlsplit(b)
+    return (
+        (pa.hostname or "").lower() == (pb.hostname or "").lower()
+        and (pa.port or 5432) == (pb.port or 5432)
+        and pa.path.lstrip("/") == pb.path.lstrip("/")
+    )
+
 
 def scratch_database_url() -> str | None:
     """The scratch database, or None.
 
+    Raises rather than skipping when it points at the main database. A skip
+    would be a quiet pass on a misconfiguration whose only symptom, otherwise,
+    is a dropped schema.
+
     Deliberately not named with a `test_` prefix: a module importing it would
     otherwise have pytest collect it as a test case.
     """
-    return os.environ.get("TEST_DATABASE_URL") or None
+    main = _main_database_url()  # loads backend/.env, so read it before the env
+    scratch = os.environ.get("TEST_DATABASE_URL") or None
+    if not scratch:
+        return None
+
+    # Before comparing them, establish that each URL means one thing. Comparing
+    # two strings neither parser agrees on proves nothing about either.
+    _reject_ambiguous("TEST_DATABASE_URL", scratch)
+    if main:
+        _reject_ambiguous("DATABASE_URL", main)
+
+    if main and _same_database(scratch, main):
+        raise RuntimeError(
+            "TEST_DATABASE_URL and DATABASE_URL reach the same database. The "
+            "schema fixture drops and recreates the public schema, so running "
+            "this way would destroy whatever DATABASE_URL holds. Point "
+            "TEST_DATABASE_URL at a separate scratch project. Note that two "
+            "Supabase projects share one session pooler hostname and differ "
+            "only in the username, postgres.<project-ref>, so check the ref "
+            "rather than the host."
+        )
+    return scratch
 
 
 requires_db = pytest.mark.skipif(
@@ -61,6 +210,45 @@ def _has_supabase_auth(conn) -> bool:
         return cur.fetchone()[0]
 
 
+def _auth_uid_source(conn) -> str:
+    with conn.cursor() as cur:
+        cur.execute(
+            "select prosrc from pg_proc p "
+            "join pg_namespace n on n.oid = p.pronamespace "
+            "where n.nspname = 'auth' and p.proname = 'uid'"
+        )
+        row = cur.fetchone()
+        return row[0] if row else ""
+
+
+def _assert_identity_is_not_the_shim(conn) -> None:
+    """Fail loudly if auth.uid() is the shim's rather than Supabase's.
+
+    Supabase's reads the verified claims JSON, `request.jwt.claims`. The shim
+    reads only the `request.jwt.claim.sub` GUC, which any connected role can set
+    without a signature. Finding the latter on a Supabase database means the
+    shim has been applied, and every RLS assertion afterwards is vacuous: the
+    tests would be green because the identity function does whatever the test
+    told it to.
+    """
+    src = _auth_uid_source(conn)
+    if not src:
+        raise RuntimeError(
+            "auth.uid() does not exist on this database. 0002_rls.sql calls it "
+            "from every policy, so nothing below would mean anything."
+        )
+    if "request.jwt.claims" not in src:
+        raise RuntimeError(
+            "auth.uid() on this Supabase database does not read "
+            "request.jwt.claims, which means 0000_local_auth_shim.sql has "
+            "replaced it with the unsigned session variable version. Dropping "
+            "the public schema does not undo this, because auth is a separate "
+            "schema. Every RLS test after this point would pass against the "
+            "shim. This project needs recreating.\n"
+            f"auth.uid() body:\n{src}"
+        )
+
+
 @pytest.fixture(scope="session")
 def db_url() -> str:
     url = scratch_database_url()
@@ -81,12 +269,26 @@ def schema(db_url):
 
         # Supabase ships the real auth schema. The shim is for a bare Postgres
         # and running it against Supabase would replace auth.uid() with one that
-        # trusts an unsigned session variable.
-        if not _has_supabase_auth(conn):
-            _apply(conn, "0000_local_auth_shim.sql")
+        # trusts an unsigned session variable. Explicit, not incidental: the
+        # decision is taken here and the shim refuses independently.
+        on_supabase = _has_supabase_auth(conn)
+        if not on_supabase:
+            # The shim refuses unless this is set. Setting it is the deliberate
+            # act the opt-in exists to require, and it happens only on the
+            # branch that has already established there is no auth schema.
+            with conn.cursor() as cur:
+                cur.execute("set tt.allow_local_shim = 'yes'")
+            _apply(conn, LOCAL_ONLY_SHIM)
 
-        _apply(conn, "0001_init.sql")
-        _apply(conn, "0002_rls.sql")
+        for name in SCHEMA_MIGRATIONS:
+            _apply(conn, name)
+
+        # The shim's own auth.uid() reads a session GUC directly. Supabase's
+        # reads the verified JWT claims. If this assertion ever fails on a
+        # Supabase database, the shim has been applied and every RLS result
+        # after it is void rather than merely wrong.
+        if on_supabase:
+            _assert_identity_is_not_the_shim(conn)
 
     yield db_url
 
@@ -148,6 +350,24 @@ def as_role(connection, role: str, user_id=None):
             yield cur
         finally:
             cur.execute("rollback")
+
+
+def switch_role(cur, role: str, user_id=None) -> None:
+    """Change identity inside an already open transaction.
+
+    `as_role` opens its own transaction and rolls it back on exit, which is
+    right for a single assertion and wrong when a test needs one role to write a
+    row that another role then fails to change. Rolling back between the two
+    would leave nothing to change, and the test could not tell a refused write
+    from an absent row.
+    """
+    cur.execute("reset role")
+    cur.execute("select set_config('request.jwt.claim.role', %s, true)", (role,))
+    cur.execute(
+        "select set_config('request.jwt.claim.sub', %s, true)",
+        (str(user_id) if user_id else "",),
+    )
+    cur.execute(f"set local role {role}")
 
 
 @contextmanager

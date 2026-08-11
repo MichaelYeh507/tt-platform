@@ -56,10 +56,18 @@ def _eval_row(cur, frame_set_id, **overrides):
 
 def test_a_pck_row_without_eligible_n_is_refused(conn):
     """The rule Phase 0.5 bought: PCK divides by what the model flagged visible,
-    so a PCK row that records only that divisor is not comparable to anything."""
+    so a PCK row that records only that divisor is not comparable to anything.
+
+    The set holds 100 frames because `_eval_row` defaults to a denominator of
+    100. With a 10 frame set, `eval_runs_need_a_frozen_frame_set` rejects the
+    row for exceeding the set before the CHECK constraint is ever evaluated, and
+    the test would fail while the rule it names works. BEFORE ROW triggers run
+    ahead of CHECK constraints, so reaching a constraint means getting past
+    every trigger first.
+    """
     owner = make_user(conn)
     video = make_video(conn, owner, "01")
-    fs = make_frozen_frame_set(conn, video, range(10))
+    fs = make_frozen_frame_set(conn, video, range(100))
 
     with conn.cursor() as cur:
         with pytest.raises(errors.CheckViolation) as exc:
@@ -116,16 +124,49 @@ def test_a_number_cannot_name_a_frame_set_that_can_still_change(conn):
         cur.execute(
             "insert into frame_set_members values (%s, %s, 1)", (fs, video)
         )
-        with pytest.raises(errors.RaiseException, match="not frozen"):
+        # Matches the unified message. The trigger deliberately no longer
+        # distinguishes "not frozen" from "does not exist": telling them apart
+        # made a security definer function into an existence oracle, since a
+        # caller who cannot select frame_sets could probe for ids by reading
+        # which error came back. The rule under test is unchanged; only the
+        # wording is, and this assertion tracked the wording.
+        with pytest.raises(
+            errors.RaiseException, match="not available as a frozen set"
+        ):
             _eval_row(cur, fs, denominator=1, eligible_n=1, numerator=1)
 
 
-def test_eval_runs_requires_a_frame_set(conn):
+def test_eval_runs_frame_set_id_is_declared_not_null(conn):
+    """The constraint is present, read from the catalogue rather than provoked.
+
+    It cannot be provoked. `eval_runs_frame_set_frozen` is a BEFORE ROW trigger
+    and those run ahead of NOT NULL, so a null frame_set_id always meets the
+    trigger first and no input can produce a NotNullViolation while that trigger
+    exists. Asserting the declaration is the honest way to show the backstop is
+    there: it is what would reject the row if the trigger were ever reordered,
+    disabled or dropped.
+    """
     with conn.cursor() as cur:
-        with pytest.raises(errors.NotNullViolation):
+        cur.execute(
+            "select attnotnull from pg_attribute "
+            "where attrelid = 'public.eval_runs'::regclass "
+            "and attname = 'frame_set_id' and attnum > 0"
+        )
+        assert cur.fetchone()[0] is True
+
+
+def test_a_null_frame_set_is_rejected_by_the_trigger(conn):
+    """The mechanism that actually rejects it, named as such.
+
+    Paired with the test above: one proves the constraint exists, this proves
+    what happens in practice. Neither pretends to be the other.
+    """
+    with conn.cursor() as cur:
+        with pytest.raises(errors.RaiseException) as exc:
             cur.execute(
                 "insert into eval_runs (metric, denominator) values ('x', 10)"
             )
+    assert "not available as a frozen set" in str(exc.value)
 
 
 # ------------------------------------------------------------ contamination

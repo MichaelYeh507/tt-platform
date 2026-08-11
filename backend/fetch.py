@@ -41,6 +41,12 @@ sys.path.insert(0, str(BACKEND_DIR))
 sys.path.insert(0, str(BACKEND_DIR / "scripts"))
 
 from src.corpus import Entry, entries, resolve  # noqa: E402
+from src.db import _load_dotenv_once  # noqa: E402
+
+# backend/.env is where SETUP-GUIDE says configuration lives, and this script
+# read os.environ directly, so every variable in that file was invisible to it.
+# The failure looked like an unset variable rather than an unread file.
+_load_dotenv_once()
 
 
 def video_dir() -> Path:

@@ -104,9 +104,19 @@ evaluation corpus is gone and the reproduction number with it. Find out now.
 
 | Service | Tier | What you need from it |
 |---|---|---|
-| **Supabase** | Free | Project URL, anon key, service role key, direct `DATABASE_URL` |
+| **Supabase** | Free | Project URL, anon key, service role key, a Postgres `DATABASE_URL` |
 | **GitHub** | Free | Public repo |
 | **Vercel** | Hobby | Connect to the repo later, in Phase 5 |
+
+**Corrected 2026-08-11: create two projects, both in the region nearest this
+machine.** One main, one scratch, because the test fixture drops and recreates
+the public schema. Region is not a detail. Measured here, from a machine in US
+East: 76.6 ms median round trip to a us-west-2 project against 15.2 ms to
+us-east-1, and 540 ms against 362 ms to open a connection. `jobs.wall_clock_s`
+includes every round trip a handler makes, so a badly placed database puts
+geography inside a latency number and there is no way to subtract it afterwards.
+Both projects were moved to us-east-1 for this reason. `jobs.db_region` now
+records the answer in the row.
 
 Nothing else. No RunPod, no Redis, no Docker registry, no error tracking. The
 backend runs on your machine for the entire build; that is the claim, not a
@@ -230,9 +240,24 @@ added to one of those four tables.
 4. Keys: Settings then API. Three values.
    - `anon` key, frontend, safe in the browser bundle
    - `service_role` key, backend only, **never** in anything `NEXT_PUBLIC_`
-   - Direct `DATABASE_URL`, the worker, for `FOR UPDATE SKIP LOCKED`. The pooled
-     REST endpoint will not do: row locking is a database feature PostgREST does
-     not expose
+   - A Postgres `DATABASE_URL`, the worker, for `FOR UPDATE SKIP LOCKED`. The
+     pooled REST endpoint will not do: row locking is a database feature
+     PostgREST does not expose
+
+   **Corrected 2026-08-11: use the session pooler, not the direct connection.**
+   This item said "direct `DATABASE_URL`" and the reasoning above it is still
+   correct, so it stays. What changed is availability: `db.<ref>.supabase.co`
+   **does not resolve at all** from here, for either project created on this
+   date, which is current Supabase behaviour without the IPv4 add-on. The
+   original text was not wrong about REST versus Postgres, it was wrong to
+   assume the direct hostname exists.
+
+   Take **Connect**, then **Session pooler**, port 5432. Percent encode the
+   password: `@` is `%40`, `#` is `%23`, `$` is `%24`, `/` is `%2F`, `?` is
+   `%3F`, `:` is `%3A`. Unencoded, libpq splits the userinfo on the first `@`
+   and silently reads part of the password as the hostname, which fails as a DNS
+   error rather than an authentication one. `tests/conftest.py` refuses any URL
+   whose libpq and `urlsplit` readings disagree.
 
 5. Optional, and worth it. Create a second, empty Supabase project or a local
    Postgres and put its connection string in `TEST_DATABASE_URL`. The schema and
@@ -240,10 +265,34 @@ added to one of those four tables.
    drops and recreates the public schema, which is why it has its own variable
    rather than reusing `DATABASE_URL`.
 
+   The separation is checked, not assumed. If `TEST_DATABASE_URL` resolves to the
+   same database as `DATABASE_URL`, pytest stops during collection with an
+   explanation and runs nothing. The comparison is on the Supabase project ref
+   rather than the host, because two projects in one region share a session
+   pooler hostname and are distinguished only by the username,
+   `postgres.<project-ref>`.
+
 ```bash
 cd backend
 TEST_DATABASE_URL=postgresql://... python -m pytest tests/test_rls.py -q
 ```
+
+6. **Use the session pooler, port 5432, not the transaction pooler on 6543.**
+   Under transaction pooling a connection is handed back to the pool at every
+   commit, so anything held at session scope is lost. Two things here need that.
+   psycopg prepares statements automatically once a query repeats, and prepared
+   statements are session state, so the worker's claim loop is exactly the
+   workload that trips it. Session level advisory locks, if the worker ever takes
+   one, have the same problem.
+
+   `FOR UPDATE SKIP LOCKED` itself is **not** a reason. A row lock lives inside a
+   transaction, and a transaction runs on one connection under either pooling
+   mode, so the claim query is correct on both. What makes the long-running claim
+   awkward under transaction pooling is that the job is processed while its
+   transaction is open, which pins a pooled connection for the length of the job.
+   That is a throughput argument, not a correctness one, and it is worth keeping
+   the two apart: believing SKIP LOCKED needs session mode would also rule out
+   the transaction pooler for the API, where it is the right choice.
 
 ---
 
@@ -257,7 +306,10 @@ SUPABASE_SERVICE_ROLE_KEY=
 DATABASE_URL=postgresql://postgres:[password]@db.xxxx.supabase.co:5432/postgres
 MODEL_CACHE_DIR=./checkpoints
 MODEL_NAME=segformerpp_b0
-HARDWARE_LABEL="RTX 4070 Laptop, 8GB"
+# Corrected 2026-08-11: this said RTX 4070 Laptop, 8GB. Phase 0 measured an
+# RTX 4060 Laptop GPU with 8188 MiB, and backend/.env.example was already right.
+HARDWARE_LABEL="RTX 4060 Laptop GPU, 8188 MiB, Windows 11"
+DB_REGION=us-east-1
 ```
 
 `frontend/.env.example`:
