@@ -5,7 +5,7 @@ Owner: Michael Yeh
 Created: 2026-08-10
 Supersedes: `TT-IMPROVEMENT-APP-SPEC.md`, `TT-REPRODUCTION-SPEC.md`.
 Proposed: also supersedes the "Automated Table Tennis Line Judge" resume block.
-Standard: `PROJECT-STANDARDS.md`. Part 2 is the bar. Part 3 is the gate.
+Standard: `ENGINEERING-STANDARDS.md`. Part 2 is the bar. Part 3 is the gate.
 
 ---
 
@@ -68,9 +68,25 @@ makes it worth reading.
   video, with rotary positional embedding on frame timestamps for variable frame
   rate and missing detections. torch.hub. Variants `segformerpp_b0`,
   `segformerpp_b2`, `wasb`, `vitpose`.
-- **TTHQ.** 1920x1080, 14 match videos plus 5 highlight compilations, 9,092
-  hand-annotated ball frames. Calibration reconstructible from 13 table keypoints
+- **TTHQ.** 1920x1080. `video_list.txt` lists **20** source videos, 14 match
+  videos plus 6 highlight compilations. The **annotated** dataset is 19 of those.
+  Entry 206 has no annotation files and appears in neither `video_names` nor
+  `additional_video_names` in `extract_tthq_data.py`, so it is listed but never
+  used. Both counts are correct and they describe different things: 20 is the
+  source list, 19 is the dataset.
+  Measured from `tthq_annotation.zip` on 2026-08-10: 9,783 annotated ball rows,
+  of which 9,092 are flagged visible and 691 occluded. The commonly quoted 9,092
+  is the visible-only count. Calibration reconstructible from 13 table keypoints
   plus known metric dimensions.
+
+  **Source composition, read from `video_list.txt`.** Entries 01 to 04 are WTT
+  and ITTF World events, 05 and 06 come from the French federation, 07 and 08
+  from the Bundesliga, 09 from the Rio 2016 Olympics, 10 from ITTF Worlds 2025,
+  and 11 from the Rocket Masters Cup. Entries 101 to 103 sit under a heading
+  reading "Only to train the Detection Models", and 103 is Chinese amateur street
+  footage. This confirms §3: TTHQ contains amateur footage, and TTHQ is partly
+  WTT-sourced. The distinction that survives is curated, annotated, and split,
+  versus arbitrary clips. It is not a distinction of source.
 - **TrackNet** (yastrebksv). Comparison detector.
 
 **Use SegFormer++** as primary. It is what the paper trained and reports, which
@@ -602,5 +618,5 @@ Time box: August window at daily intensity, hard checkpoint at semester start.
       domain-mismatch contrast anywhere
 - [ ] ProVision footage list checked against `video_list.txt` for train-split
       overlap. Not asserted until checked
-- [ ] `PROJECT-STANDARDS.md` Part 4 is stale: USATT listed as "Recommended next"
+- [ ] `ENGINEERING-STANDARDS.md` Part 4 is stale: USATT listed as "Recommended next"
       after rejection, RAG entry predates the SEC plan, this project absent

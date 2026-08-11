@@ -10,6 +10,37 @@ fails, stop and do not build anything else.
 Three checks. All three must pass before any scaffold exists. Two of them are
 outside your control, which is exactly why they go first.
 
+### 0.0 Prerequisites that bite on Windows
+
+Three of these were missing on a clean Windows 11 machine and each one blocks a
+later step with an error that does not name the real cause. Install them first.
+
+| Missing | Symptom | Fix |
+|---|---|---|
+| ffmpeg | `ffmpeg: command not found`, and yt-dlp cannot merge or cut | `winget install --id Gyan.FFmpeg -e` |
+| x64 VC++ runtime | `import torch` raises `OSError WinError 126` loading `c10.dll` | `winget install --id Microsoft.VCRedist.2015+.x64 -e` |
+| CA bundle for urllib | `CERTIFICATE_VERIFY_FAILED` when torch.hub downloads weights | `pip install certifi`, then set `SSL_CERT_FILE` |
+
+**ffmpeg does not reach `PATH` until the shell restarts.** Either open a new
+shell after installing or call it by absolute path. winget puts it under
+`%LOCALAPPDATA%\Microsoft\WinGet\Packages\Gyan.FFmpeg_*\ffmpeg-*-full_build\bin`.
+
+**The VC++ runtime is a machine-wide Microsoft package, not a python
+dependency.** torch installs cleanly without it and only fails at import. Verify
+with `vcruntime140.dll`, `vcruntime140_1.dll`, `msvcp140.dll` and `concrt140.dll`
+in `C:\Windows\System32`. torch's own error message names this correctly.
+
+**The CA bundle failure is not a dead link.** Check with
+`curl -o /dev/null -w "%{ssl_verify_result}\n" <url>` before assuming the host is
+gone. Python's `urllib` does not use pip's certificates, and on a fresh install
+its default verify path points at `C:\Program Files\Common Files\SSL/cert.pem`,
+which does not exist. Do not work around this by disabling verification:
+
+```bash
+pip install certifi
+export SSL_CERT_FILE=$(python -c "import certifi; print(certifi.where())")
+```
+
 ### 0.1 Hardware
 
 ```bash
@@ -30,9 +61,16 @@ merely honest.
 mkdir -p ~/tt-probe && cd ~/tt-probe
 python3 -m venv .venv && source .venv/bin/activate
 pip install torch==2.6.0 torchvision==0.21.0 torchaudio==2.6.0 \
-  --extra-index-url https://download.pytorch.org/whl/cu124
+  --index-url https://download.pytorch.org/whl/cu124
 pip install opencv-python numpy
 ```
+
+`--index-url`, not `--extra-index-url`. With `--extra-index-url` pip also sees
+PyPI, where the Windows wheel for `torch==2.6.0` is CPU only, and it may install
+that instead. The failure is silent: the import works and `cuda.is_available()`
+returns False. Check the suffix after installing, it must read `2.6.0+cu124`.
+
+There is no cu125 wheel. A driver reporting CUDA 12.5 takes the cu124 build.
 
 Then read the **ball detection tutorial** in `github.com/KieDani/UpliftingTableTennis`
 and load `segformerpp_b0` exactly as documented there. Do not trust a hub
@@ -93,7 +131,7 @@ tt-platform/
 ├── CLAUDE.md
 ├── docs/
 │   ├── TT-PLATFORM-SPEC.md
-│   └── PROJECT-STANDARDS.md
+│   └── ENGINEERING-STANDARDS.md
 ├── backend/
 │   ├── .env.example
 │   ├── requirements.txt
