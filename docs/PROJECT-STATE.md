@@ -610,6 +610,146 @@ that reasoning is unchanged.
 
 ---
 
+## Phase 2a: table calibration, started 2026-08-12
+
+`src/api/services/calibration.py`, 25 tests in `tests/test_calibration.py`, no
+database and no torch except one check that skips without the hub cache.
+
+**Two of the 13 table keypoints are not on the table.** Keypoints 9 and 10 are
+the net's top corners, 0.1525 m above the playing surface. A homography maps a
+plane to a plane, so only the other 11 may take part in the fit. `COPLANAR` is
+derived from the z column rather than written out, so a keypoint added above the
+surface cannot quietly join.
+
+**Fitting all 13 costs 12.8 cm.** Measured on a synthetic pinhole camera, worst
+case over the 11 surface keypoints, against 4e-7 m for the coplanar fit. Nine of
+the 11 are past 6 cm. On a table whose half is 1.37 m that is a tenth of a half,
+which moves bounces between placement thirds, and OpenCV returns the matrix
+without complaint. This is the failure spec section 12 describes as corrupting
+every spatial number while nothing looks wrong, and it is now a test.
+
+The test camera is a real pinhole projection of the real 3D keypoints rather
+than a 2D homography applied to 13 points. That distinction is load bearing: had
+the fixture been built the second way, the net top corners would satisfy the
+model by construction and the trap would be invisible.
+
+**Reprojection residual is asserted at 1e-3 px**, three orders of magnitude
+finer than the 2 px tolerance ball detection is evaluated at. Observed is about
+4e-5 px, which is 4e-7 m. That floor is OpenCV's least squares DLT rather than
+float64 conditioning: the forward projection into metres and the reverse into
+pixels carry the same magnitude, so the matrix inversion is not the source.
+
+**Off table points are excluded, never clamped**, and a detection that does not
+project at all comes back non finite rather than raising. Projection runs once
+per detected frame, so raising would end a job over one bad detection; every
+comparison against NaN is False, so `is_on_table` rejects it either way.
+
+**`table_outline_px` is the physical prior that replaces the fitted y band.**
+`FAILURE-MODES` section 4a records that 330 to 715 is the observed y range of
+correct predictions on the 743 evaluation frames, so any filter carrying it is
+reported on its own training data. An outline derived from the calibration is
+fitted to nothing.
+
+### Camera pose, and the 7 cm bias it removes
+
+A plane homography is right for a point on the surface and wrong for everything
+else, because a point above the plane projects to where its ray meets the plane.
+Measured on the synthetic camera: a ball 30 cm over the net lands 1.24 m down
+the table and one at 60 cm lands 2.93 m away, off the table entirely.
+
+**Bounce placement was biased by 6 to 8 cm and the correction takes it to zero.**
+At contact the ball centre sits one radius, 20 mm, above the surface, and
+detection reports the centre. Projecting it as though it were on the surface
+displaces it **away from the camera every time**, so it is a bias and averaging
+over a rally does not remove it. Against 91 cm placement thirds it is about 8
+percent of a cell.
+
+| Contact | Projected onto the surface | Error | Projected at ball radius |
+|---|---|---|---|
+| (0.0, 0.0) | (0.072, 0.000) | 7.2 cm | exact |
+| (1.0, 0.0) | (1.081, 0.000) | 8.1 cm | exact |
+| (-1.0, 0.0) | (-0.937, 0.000) | 6.3 cm | exact |
+| (1.2, 0.6) | (1.283, 0.605) | 8.3 cm | exact |
+
+**Pose comes from the homography plus an assumed principal point.** Focal length
+is solved from the two constraints that the first two columns of `K^-1 G` are
+orthonormal. Both are used as a least squares pair, and that is not caution:
+each degenerates in a different camera pose. Looking down the length of the
+table drives the orthogonality coefficient to 1.5e-04 while the equal length
+coefficient is 3.8e+03, and a high oblique view reverses it exactly. Together
+they recover focal length to better than 0.001 percent and camera position to
+under 0.03 mm across five poses including a long lens.
+
+**Keypoints 9 and 10 pay for themselves.** Barred from the homography for being
+off the plane, they are also held out of the pose fit, so reprojecting them is
+an independent check rather than a restatement. Measured: 1 px of keypoint noise
+gives about 2.5 px of residual and 26 mm of placement error, and assuming a
+principal point 300 px wrong gives 9.8 px of residual and 99 mm. The residual is
+a readable proxy for the error a caller cares about, at roughly 10 mm per pixel
+at this pose.
+
+**The bias is worth correcting because it exceeds the noise.** 70 mm of
+systematic displacement against 26 mm of scatter from a pixel of keypoint noise.
+
+**The volume filter is a necessary condition, not a sufficient one.** It tests
+whether a pixel's ray passes through a box around the table, which keeps
+airborne balls the outline would reject and rejects the lighting rig and the
+floor. It cannot reject anything lying along a ray that passes through the
+volume: a spectator 4 m past the end line is geometrically indistinguishable
+from a ball in play to one camera. Trajectory continuity is the other half and
+is not built. **No figure for how much it removes on real footage exists, and
+none should be quoted until it is measured.**
+
+---
+
+## Phase 2a: bounce detection, 2026-08-12
+
+`src/api/services/bounce.py`, 23 tests in `tests/test_bounce.py` against
+synthetic parabolas with exact contact times. Spec section 12 test 6.
+
+**Built against a 3D trajectory, not image space, which follows the spec's own
+Phase 2 order.** Section 13 orders it detection, calibration, uplift, bounce
+detection. That is right: a bounce is a fact about height, and in image space a
+ball moving away from the camera rises up the frame while descending in the
+world, so an extremum in image y conflates two motions. An earlier plan in this
+session put bounce detection before uplift; the spec was correct and the plan
+was not.
+
+**A contact is a corner, not a smooth minimum**, because the vertical velocity
+reverses and loses magnitude. The two free fall branches are therefore fitted
+separately and the contact is where they meet. Fitting one parabola through the
+minimum rounds the corner off and is measurably late; the test asserts the two
+branch fit is at least three times closer.
+
+Recovered on clean synthetic input: contact time to under 4 ms, position to
+under 1 cm, restitution to 0.05.
+
+**A bug the synthetic tests caught.** The lowest sample sits at the bottom of the
+bounce and can fall on either side of the true contact, so putting it in the
+descending fit corrupts that branch about half the time. It lost two of five
+contacts. Both branches now exclude it.
+
+**Free fall determines a contact whose own frames are missing**, since two clean
+parabolas meet in one place, and the detector recovers it. That is a real
+property and it is pinned by a test. It is also a hazard: a gap wide enough to
+hide a whole arc would have the same confidence while reporting a bounce that
+never happened, and `residual_m` cannot catch it because each branch on its own
+is clean. A bracket wider than 6 frames is therefore declined, trading recall
+for precision on the same grounds as excluding rather than clamping.
+
+**Off table contacts are reported and flagged, not dropped.** A ball hitting the
+floor is an event, and discarding it silently would make the count of contacts
+disagree with the count of bounces for a reason nothing recorded.
+
+**Open: `bounces.x_m` says "metres from near-left corner" and the code uses
+metres from the table centre.** Centre origin is upstream's convention, is what
+the keypoints use, and makes `side` the sign of x. The comment is in
+`0001_init.sql`, which is applied, so it should be corrected by a
+`comment on column` in a later migration rather than by editing an applied file.
+Raised, not done.
+
+---
+
 ## Phase 2 sizing, measured 2026-08-11
 
 Read from the TTHQ event annotations directly. No inference was run to produce
