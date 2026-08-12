@@ -68,3 +68,15 @@ def require_database_url() -> str:
 def connect(autocommit: bool = False) -> Iterator[psycopg.Connection]:
     with psycopg.connect(require_database_url(), autocommit=autocommit) as conn:
         yield conn
+
+
+def open_connection(autocommit: bool = False) -> psycopg.Connection:
+    """A connection the caller owns and must close.
+
+    `connect` is the right thing almost everywhere. The worker's claim loop is
+    the exception: it holds one connection across many jobs and has to be able
+    to replace it when the pooler closes it, which a `with` block cannot express
+    without reopening the block on every iteration and losing the point of
+    holding it at all.
+    """
+    return psycopg.connect(require_database_url(), autocommit=autocommit)

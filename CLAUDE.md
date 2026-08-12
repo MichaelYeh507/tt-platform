@@ -1,8 +1,22 @@
 # CLAUDE.md
 
 Handoff context for Claude Code on the table tennis broadcast analysis platform.
-Read `docs/TT-PLATFORM-SPEC.md` and `docs/ENGINEERING-STANDARDS.md` before writing
-code. This file is the operating contract, not a summary of them.
+This file is the operating contract, not a summary of anything.
+
+**Read `docs/PROJECT-STATE.md` first.** It is the single current-state document:
+what phase the build is on, what is measured, what is broken, and what was
+decided. Everything else is either a specification of intent or a record of a
+phase as it was built, and several of those records describe a world that has
+since changed. Then read `docs/TT-PLATFORM-SPEC.md` and
+`docs/ENGINEERING-STANDARDS.md` before writing code.
+
+Where the state lives, in order of precedence when two disagree:
+
+1. `backend/migrations/` for the schema. It is what actually runs
+2. `docs/PROJECT-STATE.md` for status, measurements and open items
+3. `docs/TT-PLATFORM-SPEC.md` for intent
+4. `docs/PHASE*-RESULTS.md`, `REPRO-RESULTS.md`, `FAILURE-MODES.md` for how a
+   given result was arrived at. Historical by design; do not read them as status
 
 ---
 
@@ -57,9 +71,18 @@ notebook, and the labeling tool is a product surface.
    about a secret, print a property rather than the value: a length, a boolean,
    a hash prefix, or which characters need percent encoding.
 
-8. **Do not write README results, resume bullets, or any specific number before
+9. **Do not write README results, resume bullets, or any specific number before
    the measurement exists.** Placeholder brackets in a document are a known
    failure mode here; do not create new ones.
+
+10. **A boundary is one event, a start or an end, not a rally.** Settled
+    2026-08-12 from section 11, which asks for "median boundary offset in
+    frames", a quantity computed per boundary point, and from the gates being
+    named `rally_boundary_recall` and `rally_boundary_precision` rather than
+    `rally_recall`. A rally contributes two boundaries. 200 boundaries is
+    therefore about 100 rallies. Starts and ends inside one rally are not
+    independent draws, so report per rally as well as in aggregate; do not
+    redefine the unit to deal with that.
 
 ---
 
@@ -94,15 +117,28 @@ frontend/src/app/dashboard/  routes per spec §9
 
 Do not start a phase before the previous exit condition holds.
 
-| Phase | Exit condition |
-|---|---|
-| 0 unblock | Overlay renders on one clip; `video_list.txt` entries resolve |
-| 1 foundation | `python fetch.py` rebuilds corpus from empty dir; a job runs end to end and writes rows |
-| 2 pipeline | A video produces rallies, bounces in table coordinates, 3D trajectories |
-| 3 labeling tool | 200 rally boundaries labeled at 150+/hr, set frozen |
-| 4 measurement | Three numbers exist in `eval_runs` with intervals |
-| 5 analytics + frontend | A stranger loads a match and sees gated analytics |
-| 6 publish | Fresh clone by a stranger runs in five minutes |
+| Phase | Exit condition | State as of 2026-08-12 |
+|---|---|---|
+| 0 unblock | Overlay renders on one clip; `video_list.txt` entries resolve | Closed |
+| 0.5 reproduction | Not in the original plan. Published PCK reproduced on the recovered TTHQ test split | Closed |
+| 1 foundation | `python fetch.py` rebuilds corpus from empty dir; a job runs end to end and writes rows | Closed |
+| 2a pipeline on one clip | One clip produces rallies, bounces in table coordinates, 3D trajectories | **Next** |
+| 3 labeling tool | 200 rally boundaries labeled at 150+/hr, set frozen | Not started |
+| 2b pipeline at volume | The same pipeline run across the labeled corpus | Not started |
+| 4 measurement | Three numbers exist in `eval_runs` with intervals | Not started |
+| 5 analytics + frontend | A stranger loads a match and sees gated analytics | Not started |
+| 6 publish | Fresh clone by a stranger runs in five minutes | Not started |
+
+Phase 0.5 was inserted deliberately: reproduction fidelity was the cheapest
+number on the board, needing no labeling and no database, so it went ahead of
+Phase 1. The status column is a summary. `docs/PROJECT-STATE.md` is the source.
+
+**Phase 2 is split, and 2b sits after Phase 3.** Decided 2026-08-12. Rallies are
+10.7 percent of broadcast footage, measured, so running detection only inside
+labeled rally spans is a 9.3x saving: 24.3 GPU hours across the corpus against
+2.6. Boundaries are labeled by a human with no GPU involved. Proving the
+pipeline needs one clip and the exit condition says so. This is a split, not a
+reorder: nothing about Phase 3 moves.
 
 **Phase 3 before Phase 5 is deliberate.** Labeling is the only irreplaceable
 work. If asked to reorder so the frontend comes first, flag that the risk row

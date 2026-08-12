@@ -31,7 +31,7 @@ from urllib.parse import urlsplit
 import psycopg
 from psycopg.rows import dict_row
 
-from src.db import connect, database_url, require_database_url
+from src.db import connect, database_url, open_connection, require_database_url
 from src.worker import state
 from src.worker.resources import peak_memory, reset_peak
 
@@ -39,6 +39,15 @@ from src.worker.resources import peak_memory, reset_peak
 # job's recorded result, or raises. Phase 2 registers the real ones.
 Handler = Callable[[dict], Optional[dict]]
 HANDLERS: dict[str, Handler] = {}
+
+# What a handler may report about the shape of its inference time, beyond the
+# total. Migration 0003 says why a total is not enough: it cannot tell a job
+# that ran evenly from one that stalled once, and those mean opposite things.
+# A handler that reports none of these leaves the columns null rather than
+# having the total stand in for a distribution.
+COMPUTE_FIELDS = (
+    "compute_n", "compute_p50_ms", "compute_p95_ms", "compute_max_ms",
+)
 
 
 def register(kind: str) -> Callable[[Handler], Handler]:
@@ -177,6 +186,7 @@ def finish(
     wall_clock_s: float,
     error: Optional[str] = None,
     compute_s: Optional[float] = None,
+    compute: Optional[dict] = None,
 ) -> None:
     """Close the job row out.
 
@@ -187,6 +197,41 @@ def finish(
     """
     state.check_transition(state.RUNNING, status)
     mem_mb, mem_source = peak_memory()
+    _finish_on(conn, job_id, status, wall_clock_s, error, compute_s,
+               compute or {}, mem_mb, mem_source)
+
+
+def _finish_on(conn, job_id, status, wall_clock_s, error, compute_s,
+               compute, mem_mb, mem_source) -> None:
+    """Write the outcome, retrying once on a connection built for the purpose.
+
+    A worker that has just spent minutes in a handler may find its connection
+    closed by the pooler, and the first thing it does on the way out is record
+    what happened. Without the retry the recording fails on the same dead socket
+    that caused the failure, and the row is left in `running` with no status, no
+    error and no timings: indistinguishable from a worker still working, which
+    is the one state the heartbeat and the lease exist to rule out.
+
+    One retry, on a new connection, and no further. If the database is genuinely
+    unreachable the lease expires and `requeue_expired_jobs()` returns the job,
+    which is the designed recovery and does not need help from a process that is
+    already failing. What this buys is the far more common case: the database is
+    fine and only this socket is gone.
+    """
+    try:
+        _finish_write(conn, job_id, status, wall_clock_s, error, compute_s,
+                      compute, mem_mb, mem_source)
+        return
+    except (psycopg.OperationalError, psycopg.InterfaceError):
+        pass
+
+    with connect() as fresh:
+        _finish_write(fresh, job_id, status, wall_clock_s, error, compute_s,
+                      compute, mem_mb, mem_source)
+
+
+def _finish_write(conn, job_id, status, wall_clock_s, error, compute_s,
+                  compute, mem_mb, mem_source) -> None:
     conn.execute(
         """
         update jobs
@@ -194,6 +239,10 @@ def finish(
                finished_at   = now(),
                wall_clock_s  = %s,
                compute_s     = %s,
+               compute_n     = %s,
+               compute_p50_ms = %s,
+               compute_p95_ms = %s,
+               compute_max_ms = %s,
                peak_mem_mb   = %s,
                peak_mem_source = %s,
                hardware      = %s,
@@ -208,6 +257,10 @@ def finish(
             status,
             wall_clock_s,
             compute_s,
+            compute.get("compute_n"),
+            compute.get("compute_p50_ms"),
+            compute.get("compute_p95_ms"),
+            compute.get("compute_max_ms"),
             mem_mb,
             mem_source,
             hardware_label(),
@@ -250,13 +303,14 @@ def run_one(conn: psycopg.Connection, worker: str, kinds: Optional[list[str]] = 
     # Handlers report inference time under `compute_s` in their result. A
     # handler that does not report it leaves the column null rather than having
     # the wall clock stand in for it.
-    compute_s = (result or {}).get("compute_s") if isinstance(result, dict) else None
+    reported = result if isinstance(result, dict) else {}
     finish(
         conn,
         job["id"],
         state.SUCCEEDED,
         time.perf_counter() - started,
-        compute_s=compute_s,
+        compute_s=reported.get("compute_s"),
+        compute={k: reported.get(k) for k in COMPUTE_FIELDS},
     )
     return True
 
@@ -273,17 +327,41 @@ def loop(
     """
     worker = worker_identity()
     done = 0
-    with connect() as conn:
+    conn = open_connection()
+    try:
         while max_jobs is None or done < max_jobs:
-            for job_id in requeue_expired(conn):
-                print(f"requeued expired job {job_id}", flush=True)
-            if run_one(conn, worker, kinds):
+            try:
+                for job_id in requeue_expired(conn):
+                    print(f"requeued expired job {job_id}", flush=True)
+                claimed = run_one(conn, worker, kinds)
+            except (psycopg.OperationalError, psycopg.InterfaceError) as exc:
+                # The pooler closes an idle connection, and this loop is idle
+                # by design between jobs. Rebuild and carry on rather than
+                # ending the process: the deployed shape polls forever, so a
+                # connection that outlives one socket is the requirement, not a
+                # nicety. Anything claimed when the socket died keeps its lease
+                # and is requeued by the next pass or by another worker.
+                print(f"connection lost, reconnecting: {exc}", flush=True)
+                _close_quietly(conn)
+                conn = open_connection()
+                continue
+
+            if claimed:
                 done += 1
                 continue
             if max_jobs is not None:
                 break
             time.sleep(idle_sleep_s)
+    finally:
+        _close_quietly(conn)
     return done
+
+
+def _close_quietly(conn) -> None:
+    try:
+        conn.close()
+    except Exception:
+        pass
 
 
 def main() -> int:

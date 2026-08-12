@@ -9,6 +9,9 @@ New in this file as of 2026-08-11: the whole file. It did not exist before, and
 the state it records lived in chat transcripts, which is the reason it now does
 not.
 
+Updated 2026-08-12: the 2.2x throughput gap resolved, the footage budget
+corrected, and the two Phase 2 definition questions decided.
+
 ---
 
 ## Phase status
@@ -18,7 +21,21 @@ not.
 | 0 unblock | Closed |
 | 0.5 reproduction | Closed. PCK reproduced, preprocessing at 1.71x, failure modes characterised |
 | 1 foundation | **Closed 2026-08-11.** Both exit conditions met, below |
-| 2 pipeline | Not started |
+| 2a pipeline on one clip | **Next.** Two blockers below to clear first |
+| 3 labeling tool | Not started |
+| 2b pipeline at volume | Not started. Deliberately after Phase 3, for the 9.3x saving |
+
+**Phase 2 was split on 2026-08-12**, into proving the pipeline on one clip and
+running it at volume once boundaries are labeled. Rallies are 10.7 percent of
+broadcast footage, so detection restricted to labeled rally spans is a 9.3x
+saving, and labeling needs no GPU. Nothing about Phase 3 moves; this is a split,
+not a reorder.
+
+**Blocking 2a**, both in the open items below: the worker's main connection is
+not resilient to the pooler closing it, which cost a whole job on 2026-08-12,
+and `compute_s` is a bare sum that cannot answer section 11's deployment cost
+question. The second is not strictly blocking but is cheaper before Phase 2
+writes job rows than after.
 
 **Phase 1 exit condition, from spec section 13:** *`python fetch.py` rebuilds the
 corpus; a job runs end to end and writes rows.*
@@ -60,8 +77,17 @@ the reason; a row lock lives inside a transaction and works under either mode.
 
 ### Migrations applied
 
-`0001_init.sql` then `0002_rls.sql`, by name and never by globbing, so
-`0000_local_auth_shim.sql` cannot be picked up.
+`0001_init.sql`, then `0002_rls.sql`, then `0003_compute_percentiles.sql`, by
+name and never by globbing, so `0000_local_auth_shim.sql` cannot be picked up.
+`test_migrations.py` pins the list as an exact tuple, so adding one requires
+editing that assertion, which is the moment anyone would notice 0000 appearing.
+
+**0003 applied to both projects on 2026-08-12.** Scratch gets it from the test
+fixture, which rebuilds the schema every session. Main was applied by hand and
+verified by reading `information_schema.columns` and `pg_constraint` back: four
+new columns and five new constraints. It had to be applied rather than deferred,
+because `finish()` writes those columns on every job and would otherwise raise
+`UndefinedColumn` against main.
 
 | Check | scratch | main |
 |---|---|---|
@@ -259,12 +285,101 @@ exactly the reason session pooling is required. Three long lived connections:
 
 ## Known open, not fixed
 
-**The worker's main connection is not resilient to the pooler closing it.**
-`loop()` holds one connection across jobs and idle polls. Observed once: after a
-job finished, continued idle polling ended in
-`OperationalError: server closed the connection unexpectedly`. Nothing was lost,
-because an expired claim is requeued, but the deployed shape is a process that
-polls forever and this will end it. Not fixed in this pass.
+**The worker's main connection was not resilient to the pooler closing it.
+Fixed 2026-08-12**, and moved here from the open list. What follows is the
+diagnosis; the fix is in the section after it.
+
+`loop()` held one connection across jobs and idle polls. First observed after a
+job finished, when continued idle polling ended in
+`OperationalError: server closed the connection unexpectedly`.
+
+**Observed a second time on 2026-08-12, and it cost a job rather than an idle
+poll.** A `detect` job for video 01 frames 0 to 300 was claimed at 05:33:51 and
+its worker was still heartbeating at 07:41:15, two hours and seven minutes into
+a workload whose steady state is 80 seconds. Both connections in the process
+were idle for that entire window and both were gone when it ended: the handler's
+own connection failed first, and `finish()` then failed on the runner's
+connection while trying to record the failure. The job was left `status =
+'running'` with no `wall_clock_s`, no `compute_s`, no `error` and zero
+`detections` rows written, and only the lease expiry could recover it.
+
+Two things this establishes that the first observation did not. The failure is
+not confined to idle polling; a long enough job leaves both connections idle
+long enough to be reaped. And **the failure path cannot record its own
+failure**, because `finish()` writes on the same connection that just died. A
+worker that loses the pooler produces a job row that is indistinguishable from a
+worker still working, which is exactly the state the heartbeat and lease exist
+to disambiguate and here they could not, since the heartbeat has its own
+connection and kept beating throughout.
+
+The two hour duration is not explained. It is consistent with the machine level
+stall described below at a scale two orders of magnitude larger, but nothing
+measured here identifies the two as the same phenomenon. The row was reset by
+hand rather than by waiting out the lease, so the automatic recovery path was
+not the thing exercised.
+
+### The fix, and why it is three changes rather than one
+
+**The diagnosis is a contrast, not a hypothesis.** Both connections the worker
+held were idle for the whole two hours and both were reaped. The heartbeat's
+connection, which runs an `update` every 5 seconds, was in the same process
+against the same pooler for the same window and survived. Idle is what gets
+closed, so reconnecting more cleverly treats the symptom.
+
+| Change | What it does |
+|---|---|
+| `handlers.detect` | Writes on a connection opened after inference rather than one held across it. Nothing is idle for the length of a job |
+| `runner.loop` | Rebuilds its connection on `OperationalError` rather than ending the process |
+| `runner.finish` | Retries once on a fresh connection, so a worker can always record that it failed |
+
+The handler change is the root cause and the other two are the backstop. The
+write is still **one transaction**, which is the property that matters on retry:
+a job that fails partway writes nothing, so a requeued attempt cannot duplicate
+rows the first attempt inserted, and `detections` has no unique constraint that
+would catch it if it did. Rows are held in memory until the end, about single
+digit megabytes for a ten minute clip against the 1400 MiB the model takes.
+
+`finish` retries **once** and then raises. If the database is genuinely gone the
+lease is the recovery path and a failing process should not spin.
+
+**Five tests, each checked by mutation.** `tests/test_worker_resilience.py`. The
+retry, the reconnect and the handler's loop shape were each reverted in turn and
+the matching test failed with the error the fix addresses; the structural test
+was additionally run against the committed handler and reported the defect. A
+test that passes is not evidence until the thing it describes has been seen to
+break it.
+
+One thing the tests had to fix about themselves: `runner` and `handlers` build
+connections from `DATABASE_URL`, which is the main project, while the fixtures
+use `TEST_DATABASE_URL`. Without pointing the code under test at the scratch
+database, a test about reconnection updates zero rows in **main** and fails for
+an unrelated reason. That fixture is autouse in the new module.
+
+**`compute_s` was a bare sum, so a machine stall was charged to throughput.
+Fixed 2026-08-12 by migration 0003.** A job row could not distinguish 299
+triplets at 265 ms from 298 triplets at 265 ms and one at 94 seconds. Those were
+the same number and they mean opposite things, and it is how the 2.2x gap below
+was manufactured. `jobs` now carries `compute_n`, `compute_p50_ms`,
+`compute_p95_ms` and `compute_max_ms` beside the total, which is the shape
+section 11 asks for: median and range, never one number.
+
+**`compute_max_ms` is not an extra.** The stall that started this was one
+triplet in 299, which is the 99.7th percentile, so p95 sails straight past it. A
+percentile pair describes the body of a distribution and is blind to precisely
+the event that corrupts the mean. It is also half the range section 11 asks for.
+
+Five check constraints, because these are producer properties rather than
+workload properties: durations are non negative, p50 does not exceed p95, p95
+does not exceed the max, and percentiles cannot be written without
+`compute_n`. That last one is hard rule 1's shape applied to the schema, so a
+distribution cannot reach a row without its denominator. All columns are
+nullable and a handler reporting none of them leaves them null, for the same
+reason `compute_s` is null when unreported: a fabricated distribution is worse
+than an absent one.
+
+`compute_s` is kept. The total is still the right numerator for what a job cost
+and is what `wall_clock_s` is compared against. What it stops being is the
+throughput figure.
 
 **Three triggers still read tables under the caller's RLS.**
 `frame_set_members_are_immutable_after_freeze` and
@@ -311,6 +426,328 @@ Locally, in a CI shaped venv, that same file gives 212 collected, 148 passed,
 64 skipped, 0 failed. The runner's per test counts are not recorded here because
 reading them needs an authenticated log download, and no number enters this file
 that was not measured. The step conclusions were read from the public jobs API.
+
+---
+
+## The 2.2x throughput gap, resolved 2026-08-12
+
+The end to end job recorded 0.580 s/frame where `REPRO-RESULTS.md` section 3
+profiled 0.263. Both were run on M1 in the same configuration. The gap decided
+every footage budget below, so it was measured before anything was decided.
+
+**It is not the code path. The same job, re-run unchanged, is 2.2x faster.**
+
+| | 2026-08-11 | 2026-08-12 replay |
+|---|---|---|
+| `wall_clock_s` | 182.609 | **90.423** |
+| `compute_s` | 173.481 | **79.684** |
+| s per frame | **0.580** | **0.267** |
+| detections | 299 | 299 |
+| `peak_mem_mb` | 1400.31201171875 | 1400.31201171875 |
+| `attempts` | 2 | 1 |
+
+Same video, same frame range, same handler, same worker, same database, same
+`config` with no engine flags in it, so both runs used the `float32 + cache`
+defaults. `peak_mem_mb` is equal to the last digit, which is the check that the
+same model ran at the same input size in the same precision; a configuration
+difference between the two runs would have to leave the allocator untouched to
+survive it. The replay is within 1.5 percent of the profiled 0.263.
+
+### What was ruled out, and how
+
+`scripts/profile_throughput.py` runs a copy of `detect`'s loop with tuple cache
+keys, no `torch.cuda.synchronize`, and every triplet counted from the first, and
+asserts against the handler's source that the copy has not drifted. 3000 frames
+of video 01, one cold process, 2998 triplets:
+
+| Triplets | n | mean ms | median ms | min | max | SM MHz | temp C |
+|---|---|---|---|---|---|---|---|
+| 1 | 1 | 944.1 | 944.1 | 944.1 | 944.1 | | |
+| 2 | 1 | 362.9 | 362.9 | 362.9 | 362.9 | | |
+| 3 to 5 | 3 | 316.7 | 316.8 | 315.3 | 318.0 | | |
+| 6 to 10 | 5 | 279.9 | 276.1 | 271.9 | 295.5 | | |
+| 11 to 25 | 15 | 277.2 | 274.9 | 266.3 | 296.4 | 1552 | 42.5 |
+| 26 to 50 | 25 | 283.1 | 282.6 | 268.7 | 299.1 | 1630 | 45.0 |
+| 51 to 100 | 50 | 275.3 | 272.7 | 263.7 | 304.8 | 1775 | 48.2 |
+| 101 to 250 | 150 | 270.4 | 270.1 | 255.9 | 311.0 | 1816 | 54.1 |
+| 251 to 500 | 250 | 269.4 | 268.2 | 256.4 | 305.5 | 1801 | 59.8 |
+| 501 to 1000 | 500 | 269.3 | 268.6 | 253.6 | 296.4 | 1830 | 61.3 |
+| **1001 to 1500** | 500 | **582.7** | 265.9 | 228.7 | **128292.2** | 1803 | 62.2 |
+| 1501 to 2000 | 500 | 263.9 | 261.5 | 240.8 | 336.2 | 1918 | 64.3 |
+| 2001 to 2500 | 500 | 261.7 | 259.6 | 247.1 | 307.9 | 2015 | 65.0 |
+| 2501 to 2998 | 498 | 260.6 | 257.9 | 246.6 | 294.8 | 1958 | 65.3 |
+
+**Warmup is 1.0 seconds in total**, not 95. One triplet at 944 ms, one at 363,
+three at 317, and steady from the sixth. Over 299 triplets that is 0.003
+s/frame, and it cannot produce a 0.317 s/frame difference.
+
+**The cache is hit through the handler's `keys` path.** 5994 hits against 3000
+misses, a 66.6 percent hit rate, which is the exact 2 in 3 a three frame sliding
+window over a 4 entry LRU predicts. The handler keys on `(source_ref, index)`
+and the bench keys on an int; both repeat correctly. The 118 triplet cold run
+that preceded this gave 234 hits and 120 misses, the same ratio.
+
+**Thermals do not degrade it.** Temperature rose from 42 C to 65 C across the
+run and per triplet time fell monotonically, 275.3 ms in the 51 to 100 bucket
+against 260.6 in the last, as the SM clock climbed from 1775 to 1958 MHz. The
+laptop is ramping up under sustained load, not throttling.
+
+### What it is
+
+**One triplet took 128.3 seconds.** Its bucket carries 158 s of excess over the
+run's median, and the other nine buckets carry essentially none: every bucket
+maximum outside it is between 294 and 336 ms against a 265 ms median. Total
+`compute_s` for the run was 955.1 s where 2998 triplets at the median is 795.4,
+and the difference is that one window.
+
+A stall of that size fits the 2026-08-11 job arithmetically. 299 triplets at the
+replay's 0.267 s/frame is 79.8 s against the 173.481 s recorded, leaving 93.8
+seconds unaccounted for in a job whose real work is 80.
+
+**It is not the only thing that fits, and the second mechanism was measured a
+few hours later. See the power section below.** A bare sum cannot tell one 94
+second stall from a run that was uniformly 2.2x slow, which is the entire reason
+migration 0003 exists. The specific attribution to a stall is therefore recorded
+as consistent rather than as established, and it is not recoverable from the row.
+
+The stall's own cause is not established and is not a property of this code. The
+machine produced a far larger one on 2026-08-12, when a 90 second job took over
+two hours, and Windows logs Modern Standby transitions three seconds into that
+job's claim. Modern Standby is not confirmed as the mechanism: the replay that
+produced 0.267 ran inside a window whose last logged transition was an unpaired
+506 two minutes earlier, so the event pairs on this machine do not track the
+throttled state closely enough to be used as evidence. What is established is
+that the stalls exist, that they are large, and that they are outside the
+project's code.
+
+### Power source is worth 2.8x, and it is not a stall
+
+Measured 2026-08-12, immediately after migration 0003 shipped, by the columns it
+added. A replay job came back at 0.701 s/frame with **p50 789 ms, p95 814 ms,
+max 1178 ms**: the max is 1.49x the median, so nothing stalled. The run was
+uniformly slow, which the old bare sum could not have distinguished from the
+2026-08-11 job at all.
+
+`Win32_Battery.BatteryStatus` was 1, discharging. The same 120 frame profile was
+then run on battery against the identical run on AC earlier the same day:
+
+| | On AC | On battery |
+|---|---|---|
+| ms per triplet after 50 | **261.1** | **724.5** |
+| median ms per triplet | 260.2 | 778.3 |
+| SM clock, sampled | 1530 to 2070 MHz | 1132 to 1470 MHz |
+| GPU power draw | 23.7 to 25.3 W | 13.8 to 17.2 W |
+| stalls over 3x median | 0 | 0 |
+| GPU peak allocated | 1400 MiB | 1400 MiB |
+| cache hit rate | 65.8 % | 66.1 % |
+
+**2.8x, uniform, and entirely in the GPU.** The CPU stages barely move:
+preprocess 42.9 to 44.9 ms, assemble 89.5 to 96.8 ms. The stage that waits on
+the GPU goes from 95.8 ms to 503.1 ms, 5.2x. Identical peak memory and identical
+cache behaviour rule out a different configuration.
+
+Three consequences.
+
+**Every throughput figure in this file is an on AC figure**, including the 0.267
+the footage budget uses. A number measured on battery is a number about the
+power adapter.
+
+**The first thing the new columns did was distinguish the two failure modes**,
+on their first real job, which is what they were added for. A stall shows as a
+max far above the median; a throttle shows as the whole distribution shifting
+with the max close to the median. The sum shows both as one number.
+
+**A `power_source` column was raised and declined on 2026-08-12.** `jobs` records
+`hardware` and `db_region` so a latency number travels with its machine and its
+distance, and power state is a 2.8x factor of the same kind. The decision was to
+run plugged in from now on and not to add the column.
+
+The cost, recorded rather than absorbed: **nothing in a job row can tell a run
+made on battery from one made on AC**, and the two differ by more than any
+optimisation in this project has produced. The control is a habit rather than a
+schema, so it holds exactly as well as the habit does. What limits the damage is
+that the distribution columns make the failure legible after the fact even
+though its cause is not recorded: an unplugged run shows as the whole
+distribution shifting with `compute_max_ms` close to `compute_p50_ms`, which is
+how this one was caught. A row with a p50 near 780 ms on M1 should be read as an
+unplugged run and not as a result.
+
+### What follows
+
+**0.263 to 0.267 s/frame is the figure to budget with, on AC power**, reproduced
+four times on 2026-08-12 across a 78 triplet run, a 118 triplet cold run, a 2998
+triplet run and a real job through the worker. The footage table below uses it
+and no longer carries a second column. On battery the same work runs at 0.701,
+measured, so the budget assumes the machine is plugged in.
+
+**A per frame figure derived from a `compute_s` sum is not a throughput figure**
+until the sum is separated from its tail. This is recorded as open above rather
+than fixed here.
+
+### Where the remaining time goes, and one surprise
+
+Stage totals from the same run, wrapped around the engine's own methods. **These
+are not synchronised**, so `forward` is kernel launch time and the wait for the
+GPU lands in `extract`, which is the first stage to touch the result. They
+attribute CPU time between stages and are not a claim about GPU time.
+
+| Stage | ms per triplet | calls per triplet |
+|---|---|---|
+| preprocess | 49.9 | 3.00 |
+| assemble | 90.1 | 1.00 |
+| forward + extract | 168.1 | 1.00 |
+
+Decode, which the caller pays and `compute_s` excludes, is 5.1 ms per frame.
+
+**`assemble` is now the largest single CPU stage**, at 90 ms of a 265 ms
+triplet. `REPRO-RESULTS.md` section 2 profiled the concatenate at 69.0 ms when
+every input was float64; the float32 work halved the bytes flowing into it and
+it did not get proportionally cheaper. The 9 channel concatenate and the
+contiguous copy in `_assemble` are where the next preprocessing saving is, not
+the normalise. Recorded, not acted on: section 3 of `REPRO-RESULTS.md` declined
+further preprocessing work on the grounds that clip scale does not need it, and
+that reasoning is unchanged.
+
+---
+
+## Phase 2 sizing, measured 2026-08-11
+
+Read from the TTHQ event annotations directly. No inference was run to produce
+any number in this section.
+
+**Rally density: median 730 frames between rally starts**, n=107 begin-to-begin
+gaps across the annotated corpus, which is 14.6 seconds of 50fps footage per
+rally.
+
+**That median must not be used to size footage, and it was. Corrected
+2026-08-12.** The gap distribution is strongly skewed: median 730, **mean 1718**,
+p90 4689, max 16418. Rallies arrive in bursts separated by timeouts, replays,
+towel breaks and between-game intervals. Footage required is a sum over gaps and
+therefore tracks the mean, not the median, and the two differ by 2.35x.
+
+The figure to plan with is the whole corpus divided by what it contains:
+**201,676 annotated frames holding 123 rally starts, so 1640 frames per rally**,
+32.8 seconds of 50fps footage. That is 67.2 minutes of annotated footage in
+total, which is itself a useful bound: the entire TTHQ event corpus is about an
+hour of video.
+
+**Rally duration: median 105 frames**, n=117 pairs, 2.1 seconds; mean 185. This
+replaces the median 130 at n=62 recorded on 2026-08-11, which could not be
+reproduced from the annotations. Five of the 117 spans exceed 500 frames and the
+longest is 2852, which at 57 seconds is not a rally; those are begins closed on
+a much later end after their own end was missed, and they inflate the mean.
+
+Footage required to accumulate rally boundaries, at 1640 frames per rally:
+
+| Target | Boundaries | Frames | Footage | GPU hours at 0.267 s/frame, on AC |
+|---|---|---|---|---|
+| `rally_boundary_recall` gate | 100 | 164,000 | 54.7 min | 12.2 |
+| Phase 3 target | 200 | 328,000 | 109.3 min | 24.3 |
+
+This table reads a boundary as a rally, which is the reading still open below.
+The rows it replaces said 24.3 and 48.7 minutes, understating footage by 2.25x
+because they used the median gap.
+
+The 0.580 s/frame column that stood here was removed on 2026-08-12. It came
+from a job whose `compute_s` had a machine stall summed into it, and the figure
+did not reproduce; see the section above. These GPU hours are inference over
+every frame of the footage, which is the number to beat rather than the number
+to plan with, since detection only inside rally spans is a 9.3x saving and is
+available once boundaries are labeled.
+
+Three consequences.
+
+**Clips, not full matches.** Phase 2's exit condition names "a video", singular,
+and one clip satisfies it. Full matches are not required and are not affordable
+at the measured throughput.
+
+**Rallies are 10.7 percent of broadcast footage**, 21,655 rally frames inside
+201,676 annotated frames, counted directly rather than inferred from two
+medians. The rest is replays, crowd shots, serve preparation and dead time.
+Running detection only inside rally spans is a **9.3x saving**, far larger than
+anything left in preprocessing and larger than the 5.6x this file previously
+recorded, which came from dividing the median span by the median gap. It is only
+available once boundaries are known, and labeling boundaries is a human watching
+video with no GPU involved. That argues for splitting Phase 2 into proving the
+pipeline on one clip, and running it at volume after Phase 3, rather than
+reordering the phases. The correction strengthens that argument: full corpus
+detection is now 24.3 GPU hours where rally-only detection is 2.6.
+
+**The corpus binds harder than the compute.** The entire annotated TTHQ corpus
+holds **123 `Begin` events and 136 `End` events**, in total, not per video, over
+19 videos. The currently fetched heads hold **16 rally starts** across videos
+01, 03 and 10. `fetch.py --split test` pulls heads by design, which was correct
+for the 743 frame reproduction and is not sufficient for Phase 3 or Phase 4.
+Whole cuts will be needed for at least some videos.
+
+**Corrected 2026-08-12, from 124 and 137.** The earlier count globbed
+`*_events.csv` in the annotation directory, which includes
+`old_10_cut_events.csv`, a superseded copy of video 10 carrying one `Begin` and
+one `End`. Counting it adds a rally that does not exist and double counts one
+that does. `Begin SloMo`, `Begin Cut` and their `End` counterparts are separate
+event types and were correctly excluded by both counts.
+
+**`Begin` and `End` do not pair up, and the shortfall is not small.** Walking
+each video's events in frame order and closing a `Begin` on the next `End` gives
+**117 clean pairs** from 123 begins and 136 ends: 6 begins with no end, 19 ends
+with no begin. Eleven of the 19 videos are affected, and video 09 alone has 4
+ends with no begin against 8 begins. These are rallies whose start falls before the
+cut or is cut away to a replay, so a corpus of 123 annotated rally starts is not
+a corpus of 123 usable rally spans.
+
+That also does not reconcile with the **n=62 begin/end pairs** the rally
+duration median above was computed over. 117 pairs exist by the walk described
+here, and the duration median over them is 105 frames rather than 130. The
+n=62 figure and its 130 frame median are withdrawn. The 730 frame density
+figure at n=107 reproduces exactly, being begin to begin.
+
+**Contamination cuts the annotated corpus to a fifth, and this is the binding
+constraint.** `dataset.py` line 311 sets `val_test_vids = [1, 3, 10]`, so the
+ball detector was trained on **every annotated video except 01, 03 and 10**.
+Hard rule 5 excludes train footage from evaluation, and a rally boundary
+detector that consumes ball detections inherits that exclusion, because
+detections on footage the detector trained on are optimistic and any rate
+computed from them is optimistic by an unmeasured amount.
+
+What survives the guard:
+
+| | All 19 annotated videos | Videos 01, 03, 10 only |
+|---|---|---|
+| `Begin` events | 123 | **28** |
+| `End` events | 136 | **30** |
+| Paired spans | 117 | **27** |
+| Boundary events, begins plus ends | 259 | **58** |
+
+**58 clean boundary events against a seeded gate of 100.** Neither reading of
+"boundary" reaches the gate from TTHQ's annotations, let alone the Phase 3
+target of 200. The annotations are not the source of Phase 3 ground truth; they
+are at most a check on it.
+
+This is not as bad as it looks, and the reason is in `video_list.txt`.
+Entry 01 is `ffmpeg -ss 00:00:00 -to 00:10:00` over a full match on YouTube, so
+the annotated cut is the first ten minutes of a much longer source. Footage
+beyond the cut, from sources 01, 03 and 10, is outside the detector's training
+set for the same reason the cut is, and is bounded by match length rather than
+by TTHQ. Spec section 11 asks for "200+ boundaries across 3+ videos", and three
+is exactly how many clean sources exist.
+
+**Decided 2026-08-12: a boundary is one event, a start or an end.** Section 11
+asks for "median boundary offset in frames", computed per boundary point, and
+the gates are named `rally_boundary_recall` and `rally_boundary_precision`
+rather than `rally_recall`. 200 boundaries is therefore about 100 rallies, which
+at 1640 frames per rally is 164,000 frames and 54.7 minutes of footage. Now hard
+rule 10 in `CLAUDE.md`, recorded in section 11 of the spec.
+
+The cost of this reading, stated rather than absorbed: a start and its end share
+failure modes, so 259 events across 117 rallies are not 259 independent trials
+and a pooled Wilson interval overstates the evidence. Handled by reporting per
+rally alongside the pooled figure, not by redefining the unit.
+
+**Decided 2026-08-12: Phase 3 footage comes from longer cuts of sources 01, 03
+and 10.** They are the only annotated videos outside the detector's training
+set, `video_list.txt` cuts them at ten minutes from full matches, and footage
+past the cut is clean for the same reason the cut is. `fetch.py` needs a longer
+cut mode; today it pulls heads.
 
 ---
 

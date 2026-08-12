@@ -43,7 +43,9 @@ def created_tables(sql: str) -> set[str]:
 # ------------------------------------------------------------ it parses
 
 @pytest.mark.parametrize(
-    "name", ["0000_local_auth_shim.sql", "0001_init.sql", "0002_rls.sql"]
+    "name",
+    ["0000_local_auth_shim.sql", "0001_init.sql", "0002_rls.sql",
+     "0003_compute_percentiles.sql"]
 )
 def test_migration_parses_under_the_postgres_grammar(name):
     pglast = pytest.importorskip("pglast", reason="pglast is not installed")
@@ -74,7 +76,9 @@ def test_every_plpgsql_body_parses(name):
 
 
 @pytest.mark.parametrize(
-    "name", ["0000_local_auth_shim.sql", "0001_init.sql", "0002_rls.sql"]
+    "name",
+    ["0000_local_auth_shim.sql", "0001_init.sql", "0002_rls.sql",
+     "0003_compute_percentiles.sql"]
 )
 def test_every_do_block_parses(name):
     """`do $$ ... $$` bodies, which the test above does not reach.
@@ -257,7 +261,12 @@ def test_the_fixture_applies_migrations_by_name_and_never_by_glob():
 
     from conftest import LOCAL_ONLY_SHIM, SCHEMA_MIGRATIONS
 
-    assert SCHEMA_MIGRATIONS == ("0001_init.sql", "0002_rls.sql")
+    # An exact tuple, not a membership check. A new migration is meant to
+    # require editing this line: that is the point of pinning it, and it is the
+    # moment someone notices if 0000 ever appears in the list.
+    assert SCHEMA_MIGRATIONS == (
+        "0001_init.sql", "0002_rls.sql", "0003_compute_percentiles.sql",
+    )
     assert LOCAL_ONLY_SHIM not in SCHEMA_MIGRATIONS
 
 

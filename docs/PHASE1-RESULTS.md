@@ -17,12 +17,18 @@ and writes rows.*
 | Half | Status |
 |---|---|
 | `python fetch.py` rebuilds the corpus from an empty directory | **Met.** Rebuilt from empty, and the 743 frame reproduction returns the same numerators against it: 556 / 645 / 675 / 700 |
-| A job runs end to end and writes rows | **Not met. Blocked on Supabase credentials** |
+| A job runs end to end and writes rows | **Met 2026-08-11.** A `detect` job ran against Supabase and wrote 299 `detections` rows, frame_idx 1 to 299 |
 
-The second half is blocked, not unbuilt. The schema, the claim loop, the worker
-and the `detect` handler are written and the queue tests exist; there is no
-database to run them against. **Credentials are needed now.** See "What is
-needed" at the end.
+**Phase 1 is closed.** Both halves hold. The second half was blocked on
+credentials when this document was first written on 2026-08-11, and was met
+later the same day once two Supabase projects existed.
+
+Everything below this line is the record of the phase as it was built, and is
+kept rather than rewritten. It describes a state in which no database existed,
+so its test counts and its "what is needed" section are historical. **For current
+state read `PROJECT-STATE.md`**, which supersedes this document and records what
+the first run against real Postgres found: seven defects in code that had only
+ever been parsed.
 
 ---
 
@@ -355,6 +361,10 @@ downstream purpose decides which one is right.
 **195 collected. 142 pass with no database; the remaining 53 need one and skip
 cleanly without it**, saying why rather than silently vanishing.
 
+> Superseded 2026-08-11. The suite is now **212 collected, 212 passed, 0
+> skipped** against the scratch project. The counts below are the state before
+> any database existed. See `PROJECT-STATE.md`.
+
 Measured with `TTHQ_ANN_DIR` pointing at the annotation archive and
 `TEST_DATABASE_URL` unset. Without `TTHQ_ANN_DIR` a further 11 skip, for a
 different reason and with a different message, so a bare `pytest -q` on a fresh
@@ -444,6 +454,12 @@ top of that section says the migration wins if they disagree.
    rewritten to branch on `TG_OP`. Parsing is not running. Semantics, policy
    behaviour and the claim loop are covered by 53 tests that cannot run yet.
 
+   **Resolved 2026-08-11.** They ran. Parsing had proved the SQL was
+   well formed and nothing more: the first execution against real Postgres found
+   seven defects, three of them real, including a trigger that raised on every
+   label write and a contamination guard that failed open. Recorded in
+   `PROJECT-STATE.md`.
+
 4. **The reproduction now resolves media through the manifest.**
    `repro_balldetection.py` no longer hardcodes `01_head.mp4`, so it runs against
    a corpus rebuilt in either shape, whole cut or head. Behaviour is otherwise
@@ -458,6 +474,10 @@ top of that section says the migration wins if they disagree.
 ---
 
 ## What is needed
+
+**Met 2026-08-11, and kept here as the record of what was needed.** Two Supabase
+projects now exist and both halves of the exit condition hold. The original text
+follows.
 
 **Supabase credentials.** With `TEST_DATABASE_URL` pointed at a scratch database,
 53 tests unlock and the second half of the exit condition is one command:

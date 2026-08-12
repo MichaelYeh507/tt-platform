@@ -1,6 +1,7 @@
 # Project Spec: Table Tennis Broadcast Analysis Platform
 
-Status: planned. Not started.
+Status: in progress. Phases 0, 0.5 and 1 closed as of 2026-08-11. Phase 2 next.
+See `PROJECT-STATE.md` for current state; this document is intent.
 Owner: Michael Yeh
 Created: 2026-08-10
 Supersedes: `TT-IMPROVEMENT-APP-SPEC.md`, `TT-REPRODUCTION-SPEC.md`.
@@ -702,6 +703,13 @@ not assert theirs is wrong.
 **2. Rally segmentation (labeling).** 200+ boundaries across 3+ videos. Recall,
 precision, median boundary offset in frames. The only fully original number.
 
+A boundary is **one event, a start or an end**, so 200 boundaries is about 100
+rallies. Decided 2026-08-12; hard rule 10. The three videos are 01, 03 and 10,
+which are the only annotated sources outside the ball detector's training set,
+and the footage comes from longer cuts of them rather than from new matches.
+Report per rally as well as pooled: a start and its end share failure modes, so
+they are not independent draws and a pooled interval overstates the evidence.
+
 **3. Deployment cost (no labeling).** 5+ videos end to end. Wall clock, peak
 memory, dollar cost, detector FPS. Median and range, never one number. Hardware
 stated explicitly.
@@ -816,8 +824,12 @@ Time box: August window at daily intensity, hard checkpoint at semester start.
 
 - [ ] Does this supersede the line judge resume block? Same bounce localization,
       same homography. If yes, those `[FILL]` bullets get **deleted**, not filled
-- [ ] What hardware, specifically. Determines whether number three is
-      interesting or embarrassing
+- [x] **What hardware, specifically. Answered.** RTX 4060 Laptop GPU, 8188 MiB,
+      Windows 11, torch 2.6.0+cu124. Stamped on every job row as `hardware` from
+      `HARDWARE_LABEL`, so it travels with the measurement rather than living in
+      a document. Phase 1 added `jobs.db_region` for the same reason: a latency
+      number is a claim about a machine **and** about the distance to its
+      database
 - [x] TTHQ test split size, read from the repo. **743 frames** under the
       published evaluation protocol: videos `[1, 3, 10]` held out,
       `RandomState(0)` shuffle, second half, `use_invisible=False`. Composition
@@ -827,10 +839,21 @@ Time box: August window at daily intensity, hard checkpoint at semester start.
       `balldetection/dataset.py`, reconstructed by `backend/scripts/tthq_split.py`
 - [ ] Confirm `tracknet_tennis.pt` is genuinely tennis-trained before using the
       domain-mismatch contrast anywhere
-- [ ] ProVision footage list checked against `video_list.txt` for train-split
-      overlap. Not asserted until checked
-- [ ] `ENGINEERING-STANDARDS.md` Part 4 is stale: USATT listed as "Recommended next"
-      after rejection, RAG entry predates the SEC plan, this project absent
+- [x] **ProVision footage list checked against `video_list.txt` for train-split
+      overlap. Closed 2026-08-12 as moot.** The question was whether their
+      numbers rest on footage the detector trained on. Read the repository:
+      there are no numbers. No evaluation harness, no ground truth, no held out
+      split, and the only file matching test or eval is a model smoke test. The
+      files named `stroke_labels_*.json` are pipeline run logs, not annotation,
+      and stroke classification runs through an LLM against hand set thresholds.
+      Nothing there is contaminated because nothing there is measured. They run
+      the same borrowed detectors we do, which is worth knowing: the difference
+      between the two projects is not the models
+- [x] **`ENGINEERING-STANDARDS.md` Part 4 stale. Closed 2026-08-12 as already
+      fixed.** The item described USATT listed as "Recommended next" after
+      rejection and a RAG entry predating the SEC plan. Neither string appears in
+      the file. It now has four parts, all of them principles rather than
+      status, and Part 4 is claims discipline. The item outlived the problem
 - [x] **Fused normalise pass. Declined 2026-08-11**, not deferred. Folding
       `x / 255`, `x - mean`, `x / std` into `x * (1 / (255 * std)) - mean / std`
       removes two passes over the largest array in the pipeline. The original
@@ -866,3 +889,71 @@ Time box: August window at daily intensity, hard checkpoint at semester start.
       stated in §6 rather than left as a gap. No invite flow, no team, and
       specifically no unguessable public link, which is an unauthenticated read
       path to pipeline output rather than a smaller feature
+- [x] **The worker's main connection is not resilient to the pooler closing it.
+      Fixed 2026-08-12.** Three changes, and the third is the root cause rather
+      than a mitigation. `detect` now writes on a connection opened after
+      inference instead of one held across it, so nothing sits idle for the
+      length of a job; the write is still one transaction, which is what stops a
+      requeued attempt duplicating rows. `loop()` rebuilds its connection on
+      `OperationalError` instead of ending the process. `finish()` retries once
+      on a fresh connection, so a worker can always record that it failed. Five
+      tests in `tests/test_worker_resilience.py`, each checked by mutation: the
+      retry, the reconnect and the handler's shape were each reverted in turn and
+      the corresponding test failed.
+
+      What it cost, kept because the second observation is what set the shape of
+      the fix. Opened 2026-08-11 when the pooler closed the connection during
+      idle polling after a job finished; nothing was lost, and it read as a
+      deployment concern. On 2026-08-12 a `detect` job ran long, both connections
+      in the process sat idle and both were reaped, and `finish()` then failed on
+      the runner's connection while trying to record the handler's failure. The
+      job was left `running` with no `wall_clock_s`, no `compute_s`, no `error`
+      and zero rows written, which is indistinguishable from a worker still
+      working. The heartbeat's connection, querying every 5 seconds, survived the
+      same window untouched. That contrast is the whole diagnosis: idle is what
+      gets reaped, so the answer was to stop being idle rather than to reconnect
+      more cleverly
+- [x] **`compute_s` is a bare sum and cannot answer section 11. Fixed
+      2026-08-12**, migration `0003_compute_percentiles.sql`. Decided in favour
+      of percentiles on `jobs` over a per triplet array: fixed width, answers
+      section 11 directly, and does not put three thousand floats in a row.
+      `compute_n`, `compute_p50_ms`, `compute_p95_ms` and `compute_max_ms` join
+      the total. The max is not decoration; the stall that motivated this was 1
+      triplet in 299, the 99.7th percentile, so a p50/p95 pair would have missed
+      it entirely, and it is half the range section 11 asks for. Five check
+      constraints enforce producer properties including that percentiles cannot
+      be written without their count, which is hard rule 1 applied to the schema.
+      Applied to both projects
+- [x] **What "200 rally boundaries" counts. Decided 2026-08-12: one event, a
+      start or an end, not a rally.** Section 11 asks for "median boundary offset
+      in frames", which is computed per boundary point, and the gates are named
+      `rally_boundary_recall` and `rally_boundary_precision` rather than
+      `rally_recall`. 200 boundaries is therefore about 100 rallies. The known
+      cost of this reading is that a start and its end share failure modes and
+      are not independent draws, which is handled by reporting per rally
+      alongside the aggregate rather than by redefining the unit. Now hard rule
+      10 in `CLAUDE.md`
+- [x] **Where Phase 3 footage comes from. Decided 2026-08-12: longer cuts of
+      sources 01, 03 and 10.** `balldetection/dataset.py` line 311 sets
+      `val_test_vids = [1, 3, 10]`, so the ball detector trained on every other
+      annotated video, and a rally boundary detector consuming its detections
+      inherits the hard rule 5 exclusion. The clean annotated corpus is 58
+      boundary events against a seeded gate of 100, so TTHQ's annotations are a
+      cross check on our labels and not a source of them. `video_list.txt` cuts
+      these three at `-ss 00:00:00 -to 00:10:00` from full matches, so footage
+      past the cut is clean for the same reason the cut is, and bounded by match
+      length rather than by TTHQ. Section 11 asks for "3+ videos" and three is
+      how many clean sources exist. `fetch.py` needs to grow a longer-cut mode
+- [ ] **Two immutability triggers still read under the caller's RLS.**
+      `frame_set_members_are_immutable_after_freeze` and
+      `labels_are_immutable_after_freeze` do existence checks that a caller who
+      cannot see the parent row reads as "not frozen". Neither is currently
+      exploitable, because the write is refused anyway, but both carry the shape
+      of the defect fixed in `eval_runs_need_a_frozen_frame_set` on 2026-08-11.
+      Making them `security definer` changes what they can see and needs its own
+      decision
+- [ ] **The database password has not been rotated.** It was supplied in a chat
+      transcript, is shared between the main and scratch projects, and rotation
+      was declined deliberately. Recorded with its cost in `PROJECT-STATE.md`.
+      The RLS guarantees hold against a browser session but not against the
+      transcript
