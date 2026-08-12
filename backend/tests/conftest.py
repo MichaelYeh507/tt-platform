@@ -53,6 +53,7 @@ SCHEMA_MIGRATIONS = (
     "0002_rls.sql",
     "0003_compute_percentiles.sql",
     "0004_coordinate_frame_comments.sql",
+    "0005_detection_confidence_comments.sql",
 )
 
 

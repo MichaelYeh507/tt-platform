@@ -13,6 +13,16 @@ Updated 2026-08-12: the 2.2x throughput gap resolved, the footage budget
 corrected, the two Phase 2 definition questions decided, uplift built, and a
 defect in bounce detection found by feeding it a reconstruction and fixed.
 
+Updated again 2026-08-12, later the same day: rally segmentation built and
+measured, **Phase 2a closed** with one clip producing rallies, 3D trajectories
+and bounces as rows through the real job queue, and two findings that were not
+being looked for. The detector's visibility flag turns out to be true for every
+input, which makes `detections.visible` uninformative and one sentence of
+`REPRO-RESULTS` wrong. And uplift's reconstructed heights on real broadcast
+footage miss the table surface by 5 to 72 cm at annotated contacts, against 2.7
+cm measured on synthetic input, which is the first measurement of a gap this
+file previously recorded as unmeasured.
+
 ---
 
 ## Phase status
@@ -22,7 +32,7 @@ defect in bounce detection found by feeding it a reconstruction and fixed.
 | 0 unblock | Closed |
 | 0.5 reproduction | Closed. PCK reproduced, preprocessing at 1.71x, failure modes characterised |
 | 1 foundation | **Closed 2026-08-11.** Both exit conditions met, below |
-| 2a pipeline on one clip | **In progress.** Both blockers cleared. Calibration, bounce detection and uplift built, rally segmentation next |
+| 2a pipeline on one clip | **Closed 2026-08-12.** The exit condition is met on video 10: rallies, trajectories and bounces, as rows, below |
 | 3 labeling tool | Not started |
 | 2b pipeline at volume | Not started. Deliberately after Phase 3, for the 9.3x saving |
 
@@ -45,7 +55,8 @@ uplift, bounce detection, rally segmentation.
 | calibration | **Built.** Homography, camera pose, 55 tests |
 | uplift | **Built 2026-08-12.** Upstream's model, our windowing, 41 tests |
 | bounce detection | **Built** against 3D input, 31 tests. Fed a reconstruction for the first time on 2026-08-12, which found and fixed a defect in how it locates a contact |
-| rally segmentation | **Next.** Nothing else needs building before it |
+| rally segmentation | **Built 2026-08-12.** Four vetoes, 36 tests, measured on three head clips before any threshold was chosen |
+| the exit condition | **Met 2026-08-12.** `detect`, `rally`, `uplift` and `bounce` jobs run end to end through the queue and write rows |
 
 Bounce detection was built before uplift because its input contract is fixed by
 physics and its tests are synthetic, so nothing about it waits on uplift. It had
@@ -98,6 +109,14 @@ name and never by globbing, so `0000_local_auth_shim.sql` cannot be picked up.
 `test_migrations.py` pins the list as an exact tuple, so adding one requires
 editing that assertion, which is the moment anyone would notice 0000 appearing.
 
+**0005 applied to main on 2026-08-12** and read back from `pg_attribute`. It is
+comments only, on `detections.visible` and `detections.confidence`, and it exists
+because both columns meant something other than what a reader would assume. See
+the segmentation section below. Scratch gets it from the test fixture. The exact
+tuple in `test_migrations.py` was edited to admit it, which is the tripwire
+working as intended rather than a formality: two tests are parametrised over
+that list and both gained a case.
+
 **0003 applied to both projects on 2026-08-12.** Scratch gets it from the test
 fixture, which rebuilds the schema every session. Main was applied by hand and
 verified by reading `information_schema.columns` and `pg_constraint` back: four
@@ -125,12 +144,18 @@ turning every RLS assertion vacuous.
 
 ## Tests
 
-**359 collected. 359 passed, 0 failed, 0 skipped** against the scratch project
-on 2026-08-12, with `TEST_DATABASE_URL` and `TTHQ_ANN_DIR` both set. It was 212
-at the Phase 1 close and 310 earlier the same day; the 49 added since are 41
-for uplift, split between pure index and metre arithmetic that runs anywhere
-and a `needs_hub` group that skips without the torch.hub cache, and 8 for the
-bounce contact fix.
+**412 collected. 412 passed, 0 failed, 0 skipped** against the scratch project
+on 2026-08-12, with `TEST_DATABASE_URL` and `TTHQ_ANN_DIR` both set and the
+torch.hub cache present. It was 212 at the Phase 1 close, 310 earlier the same
+day and 359 after uplift. The 53 added since are **36 for rally segmentation**,
+which need neither a database nor torch, **13 for the Phase 2a handlers**
+against real Postgres, **2 for what upstream's visibility flag actually is**,
+and 2 that appeared on their own: `test_migrations.py` parametrises two tests
+over the migration list, so adding `0005` added a case to each.
+
+Of the 411, the rally segmentation tests are the ones that will not move: they
+are constructed sequences with the answer written into the fixture. The handler
+tests are the ones that would catch a schema change.
 
 **With no database and no annotation archive, 236 passed, 74 skipped, 0
 failed.** Measured on 2026-08-12 by clearing `TEST_DATABASE_URL` and
@@ -415,6 +440,24 @@ see the parent row will read as "not frozen". Neither is currently exploitable,
 because the write is refused anyway, but both carry defect 2's shape. Making
 them definer changes what they can see and deserves its own decision rather than
 being folded into this batch.
+
+**There is no shot change signal, and replays are rallies.** Rally segmentation
+flags slow motion replays as rallies, because a replay is a rally: on video 10's
+head, 3 of the 15 spans produced fall inside annotated `Begin SloMo` spans.
+Speed was measured as a possible discriminator and does not separate the two,
+median 5.12 m/s live against 4.14 m/s in replay with almost complete overlap,
+because a replay is both slowed and zoomed and the two cancel in pixels. The
+signal has to come from the camera rather than from the ball, which means table
+keypoint detection, which is not built. **This bears on Phase 2b**, whose 9.3x
+saving assumes detection runs only inside rally spans and that replays are
+outside them.
+
+**Uplift's heights on real footage are 5 to 72 cm out at annotated contacts**,
+measured for the first time today, against 2.7 cm within two frames of a contact
+on synthetic input. It cost 11 of 14 bounces on the three rallies the pipeline
+has produced. See the exit condition section below. Nothing is changed in response,
+because the alternative on the table is widening a physical bound to improve a
+count, and this is the largest open question going into Phase 4.
 
 ---
 
@@ -1038,6 +1081,410 @@ classification**, because nothing here has checked it against anything. It is
 not a banned metric under hard rule 2: the TTHQ event annotations carry
 `Topspin` and `Backspin` labels, so it is checkable in principle. It is a
 Phase 4 question and there is no number for it.
+
+
+---
+
+## Phase 2a: rally segmentation, 2026-08-12
+
+`src/api/services/rally.py`, 36 tests in `tests/test_rally.py`, no database and
+no torch. Measurement in `scripts/detector_off_rally.py` and
+`scripts/segment_clip.py`.
+
+**Nothing had ever measured what the detector does outside a rally, and the
+method depends entirely on that.** Rallies are 10.7 percent of annotated
+broadcast footage. Before designing any threshold, the detector was run over the
+**whole of all three head clips, 15,017 frames of videos 01, 03 and 10**, and
+every frame labeled from the TTHQ events as rally, replay, cut or other. That is
+1,762 frames inside an annotated rally against 13,255 outside one.
+
+The run appends as it goes and records its power state in a sidecar, which is
+what made it resumable when this machine dropped to 24 percent battery partway
+through and had to be stopped. It also caught a **third instance of the machine
+stall this file records twice already**: video 01's 7,849 frames took 4,215 s on
+AC, where the instantaneous rate sampled twice during the same run was 0.22 and
+0.31 s per frame, so roughly 35 minutes of that wall clock is one stall. **No
+throughput figure is taken from any of these runs**, which is why the script
+prints its own rate with the words "not a throughput figure" attached.
+
+### The detector fires on everything, and its confidence says nothing
+
+The first thing that measurement found is that there is no confidence to
+threshold on, for two separate reasons.
+
+**Upstream's visibility flag is 1 for every input.**
+`tabledetection/helper_tabledetection.py::extract_position_torch_gaussian` sets
+the flag to `KEYPOINT_INVISIBLE` when the peak heatmap activation is below its
+0.1 threshold and then overwrites the field with `KEYPOINT_VISIBLE` at the end
+of the same loop body, on every path. A heatmap that is entirely zero comes back
+flagged visible. Confirmed by running that function on a zero tensor, and pinned
+by a test so a fix upstream surfaces as a failure rather than as a column
+quietly changing meaning.
+
+Three consequences, all recorded rather than tidied away. `detections.visible`
+was being written from that flag and is therefore true for every row already in
+the database. `docs/REPRO-RESULTS.md` says the flag "rejected nothing here",
+which is true of every possible input rather than of that split, and a
+correction now sits beside it; the PCK values are unaffected, because the
+denominator was the whole 743 frame split either way. And migration
+`0005_detection_confidence_comments.sql` states in the schema what each column
+means.
+
+**The peak activation itself, which is the number the flag was supposed to
+carry, does not separate a rally from anything.** Measured on the two head
+clips, one row per frame, labels from the TTHQ events:
+
+| Peak at least | Inside a rally | Outside a rally |
+|---|---|---|
+| 0.1 | 1762/1762 | 13255/13255 |
+| 0.3 | 1762/1762 | 13238/13255, 99.9 % |
+| 0.5 | 1762/1762 | 13193/13255, 99.5 % |
+| 0.7 | 1745/1762, 99.0 % | 12670/13255, 95.6 % |
+
+Median peak is 0.991 inside a rally, 0.958 during a replay, 0.922 during a
+camera cut and 0.919 on everything else. At the only threshold that removes any
+appreciable amount of non-rally footage, 0.7, it removes 4.4 percent of it and
+1.0 percent of the rally frames with it. **There is no threshold on this quantity that removes crowd
+shots and keeps rallies**, and the reason is structural rather than a matter of
+calibration: the model returns the argmax of a heatmap, and something is always
+the argmax. The peak is now written to `detections.confidence` because it is
+real information about the heatmap, and it is used by nothing.
+
+**It is not bounded by 1**, which is worth stating because the first draft of
+migration 0005 said it was. The model regresses a Gaussian and nothing
+normalises the output: the measured maximum is 1.128 over the head clips and
+1.086 over the 299 rows written through the handler. Upstream's 0.1 is a floor
+and not a probability threshold, and the column comment says so.
+
+### What the segmenter uses instead: four vetoes, no score
+
+A frame counts as in play only if it survives all four. Each is a physical
+statement, none is weighted against another, and the combination is deliberately
+not a score, which would be a number with no ground truth behind it under hard
+rule 2.
+
+| Veto | Refuses |
+|---|---|
+| geometry | the pixel's ray misses a box around the table, `is_plausible_ball` |
+| step | it moved further since the last frame than a ball can, 30 m/s |
+| path | it averaged more than 30 m/s over a fifth of a second |
+| stillness | it went nowhere at all over that window, under 0.5 m/s net |
+
+The two speed vetoes are the same physical bound at two time scales and neither
+is redundant. One impossible jump is one frame's problem; a track that is
+sustainably too fast is not one object at all, which is what the argmax hopping
+around a crowd looks like.
+
+**What each veto is worth, measured.** Every frame of all three head clips, in
+rally frames against everything else:
+
+| Veto | Video 01 | Video 10 | Video 03 |
+|---|---|---|---|
+| geometry | 87.5 % / 40.7 % | 91.1 % / 45.7 % | 95.8 % / 80.8 % |
+| step | 90.4 % / 55.7 % | 92.9 % / 67.0 % | 83.7 % / 80.2 % |
+| path | 80.7 % / 26.4 % | 84.3 % / 39.5 % | 81.8 % / 66.6 % |
+| stillness | 99.1 % / 95.6 % | 98.6 % / 84.9 % | 98.1 % / 93.1 % |
+| **all four** | **73.9 % / 10.8 %** | **74.6 % / 20.5 %** | **72.3 % / 48.9 %** |
+| denominators | 1148 / 6701 | 350 / 5949 | 264 / 605 |
+
+**Retention inside a rally is the same on all three clips, 72.3 to 74.6
+percent, and what it removes outside one ranges from 10.8 to 48.9 percent.** The
+vetoes behave identically on rallies and the clips differ entirely in what their
+non-rally footage is. That is the useful shape: the rule is stable and the
+footage is not.
+
+This is also the first measurement of `is_plausible_ball` on real footage, which
+this file recorded as unmeasured. It keeps 87.5 to 95.8 percent of rally frames
+and 40.7 to 80.8 percent of the rest. It remains a necessary condition and not a
+sufficient one, exactly as recorded: a spectator on the right ray is
+geometrically a ball, and on video 03 that is most of the non-rally footage.
+
+The difference between the clips is what the non-rally footage contains. On
+video 10 it is replays and crowd shots, where the ball is often not in the frame
+at all. On video 03 the camera stays on the table between points and the ball is
+genuinely there, in a player's hand or bouncing on the bat before a serve, and
+it is moving, and it is over the table. **No per frame rule can separate that
+from a rally, and none of these four does.** It is stated here rather than tuned
+against, because the tuning available is a threshold that would also start
+discarding real rally frames.
+
+What that costs in spans, on the same clip: **video 03 produces 2 spans against
+5 annotated rallies**, with boundary offsets of median 34 frames and a range of
+14 to 97 over the 4 matched boundaries. The two spans it does produce each cover
+a rally plus the ball handling around it, and one of them covers two rallies.
+**Video 01, whose head is the longest at 7,849 frames, finds all 7 of its
+annotated rallies**, with all 14 boundaries matched at a median offset of
+18.5 frames and a range of 3 to 43. Video 10 puts its boundaries within 5 to 18
+frames. **The difference is the footage, not the parameters**, and all three
+clips run identical code with identical constants.
+
+### The grouping rule, and the two thresholds that are not physical
+
+Evidence becomes spans by a density rule rather than a run of consecutive
+frames, because the detector loses the ball mid rally and requiring contiguity
+would put every start at the second or third burst of motion.
+
+| Rule | Value | Where it comes from |
+|---|---|---|
+| enter | 6 of the last 10 frames | a density, so a dropout does not delay a start |
+| exit | 25 frames with no evidence | the detector's dropouts inside annotated rallies |
+| floor | 10 frames | a rally holds at least a serve |
+| support | half the span's frames | a majority, definitional |
+
+**The exit gap is the one parameter fitted to this detector rather than to the
+sport.** Dropouts inside annotated rally spans were measured directly across all
+three clips: 26 gaps on video 01 with a median of 4 frames, p90 of 17 and a
+maximum of 22; 13 on video 10 with a median of 2 and a maximum of 17; 18 on
+video 03 with a median of 2 and a maximum of 10. At 25 frames, **none of the 57
+measured dropouts splits a rally in two**, and the largest clears the gap by 3
+frames. That margin is thin and it is the number to watch on new footage: a
+longer dropout splits one rally into two spans, which costs two boundaries and
+invents two.
+
+The floor keeps every annotated rally that could contain a serve. The shortest
+annotated span in the holdout videos is 34 frames and the next shortest anywhere
+is 29. One span in the whole corpus is 6 frames, in video 101, and this floor
+would discard it; that video is detector training data and hard rule 5 already
+excludes it.
+
+The support rule was added after seeing spans held up by a third of their
+frames. Half is where "most of the time" stops being true and no other value was
+tried against a result. On video 10 the spans it removes carried 0.29 and 0.41
+of their frames and the ones it keeps carry 0.83 to 0.91, so the line sits in a
+gap. **On video 03 it does not:** a 347 frame span at 0.499 support is removed
+by a margin of half a frame. Removing it is right, since it covered two
+annotated rallies and the handling between them, but it is right by a whisker
+and a different clip could fall the other way.
+
+**The trailing motion window smears a boundary by up to its own length**, 9
+frames, because for that long after the ball stops the window still contains
+frames where it was moving. A centred window would halve that and add the mirror
+error at the start. It is not adopted, because choosing between them on the
+offsets measured over these three clips would be fitting a boundary rule to the
+only footage available to check it. The property is asserted in
+`tests/test_handlers_2a.py` and Phase 4 is where there is evidence to choose on.
+
+### Two signals measured and declined
+
+Both were built, measured and removed the same day, which is the same treatment
+window placement on contacts got in the uplift section.
+
+**Net crossings.** A rally crosses the net repeatedly and a ball being handled
+between points does not, so counting sign changes of the ball's projected x
+should separate them. Measured on video 03, annotated rallies gave 2 to 12
+crossings and equal length non-rally windows gave 1 to 7; on video 10, one
+annotated rally gave 7 and eleven non-rally windows gave 5 to 46. The raw
+argmax hops across the net line constantly, so the count is larger where the
+tracking is worse. It separates nothing and it is not built.
+
+**Speed, to reject replays.** A slow motion replay is a rally played slowly, so
+the ball should move slower. Measured on video 10, in play frames only: median
+path speed 5.12 m/s inside annotated rallies against 4.14 m/s inside annotated
+`Begin SloMo` spans, with p10 to p90 ranges of 2.7 to 19.2 and 1.1 to 18.7. The
+distributions overlap almost completely, because a replay is both slowed and
+zoomed in and the two cancel in pixels. Not built.
+
+**So replay rejection needs a shot change signal and there is not one.** This is
+raised rather than absorbed, because it bears on Phase 2b: the 9.3x saving from
+running detection only inside rally spans assumes replays are outside those
+spans, and on video 10 three of the fifteen spans produced fall inside annotated
+replays. Table keypoint detection would supply the signal, since a replay is
+usually a different camera, and it is not built either.
+
+### What it produces on a whole clip, against the annotations
+
+| Clip | Frames | Spans produced | Annotated rallies | All found | Boundary offset |
+|---|---|---|---|---|---|
+| 01 | 7,849 | 19 | 7 | yes, 14 of 14 boundaries | median 18.5, range 3 to 43 |
+| 10 | 6,299 | 15 | 3 | yes | median 15.5, range 5 to 52 |
+| 03 | 869 | 2 | 5 | no, 2 matched | median 34, range 14 to 97 |
+
+**Every annotated rally in videos 01 and 10 produced a span, and video 03 is the
+clip described above where the between points footage is the table with the ball
+on it.** The extra spans are the other half of the picture and video 10's are
+the ones worth walking through, because its annotations name what is there:
+
+| What the annotation says | Spans produced there |
+|---|---|
+| `Begin` 70, `End` 175 | 56 to 169 |
+| `Begin SloMo` 380 to `End SloMo` 622 | none |
+| `End` 905, with no `Begin` | 821 to 936 |
+| `Begin` 1690, `End` 1775 | 1672 to 1770 |
+| `Begin SloMo` 1974 to 2269 | 2208 to 2233 |
+| `Begin` 2400, with no `End` | 2407 to 2464 |
+| `Begin` 3139, `End` 3296 | 3122 to 3348 |
+| `Begin SloMo` 3575 to 3906 | 3591 to 3902 |
+| `End` 4422, with no `Begin` | 4101 to 4409 |
+| `Begin SloMo` 4725 to 5317 | 4748 to 5016 |
+| `End` 6043, with no `Begin` | 5779 to 6110 |
+
+Seven of the fifteen spans land on annotated rally activity, four of those on a
+`Begin` or `End` that TTHQ never paired and that the 27 paired spans therefore
+do not count. Three land inside annotated replays. Five short spans of 10 to 23
+frames land on nothing, and they are what the support rule and the floor are
+already removing the worst of.
+
+**Those five would go if the floor were argued from a whole serve rather than
+from one arc.** `MIN_SPAN_FRAMES` is 10, about the flight time between the two
+bounces of a serve. A serve from strike to the receiver's side is closer to 20
+frames, and every annotated rally in the corpus except one 6 frame artefact is
+at least 29. Raising it is therefore defensible on physics alone. **It is not
+being raised now**, because the reason it came up is that these five spans were
+seen, and a parameter changed after seeing which spans it removes is fitted to
+this footage whatever the argument for it sounds like. It goes to Phase 4, where
+frozen labels can decide it.
+
+Video 01 has the same shape: 19 spans for 7 annotated rallies, all 7 found, and
+its extras include a 149 frame span at 0.98 support, frames 2604 to 2752, which
+sits inside the `Begin Cut` at 1918 and `End Cut` at 3003. **Extra spans are
+mostly rallies that TTHQ did not pair, or play shown inside a cut or a replay**,
+not the detector inventing rallies out of crowd footage.
+
+**One calibration was refused on video 01, and that is the check working.** Of
+the five frames where TTHQ annotates all 13 keypoints, the pose fitted from
+frame 823 reprojects the two held out net top corners 25.2 px away and
+`scripts/segment_clip.py` declines it at a 25 px bound. The other four sit far
+below. Keypoints 9 and 10 being barred from the fit is what makes that residual
+an independent check rather than a restatement, which is the reason they were
+held out in the first place.
+
+**Boundary offsets pooled over the matched spans of all three clips: median
+17.5 frames, range 3 to 97, n=24.** Starts run early on every clip. **This is a shape check and not
+a recall.** The clips hold 58 boundary events against a seeded gate of 100,
+there is no `eval_runs` row, no Wilson interval and no frozen frame set, and
+Phase 4 is where a rate is allowed to exist.
+
+### The footage this was designed on is its development set
+
+Stated because it constrains Phase 3 rather than because it is a caveat. Every
+threshold above that is not physical was set by looking at the head clips of
+videos 01, 03 and 10, which are the same three sources Phase 3 will label. The
+frames are different, since the heads are the first two to three minutes and
+Phase 3 needs longer cuts, but the matches, the cameras and the players are the
+same. **A Phase 4 measurement that draws its frozen frame set from these head
+clips would be reporting on development data.** Holding Phase 3 to footage past
+the head is the remedy and it costs nothing, because that is where the footage
+has to come from anyway.
+
+---
+
+## Phase 2a exit condition, met 2026-08-12
+
+*Spec section 13: one clip produces rallies, bounces in table coordinates, and
+3D trajectories.* Rows, in that order, because `trajectories.rally_id` and
+`bounces.rally_id` are both `not null`.
+
+Three handlers were added to `src/worker/handlers.py`, joining `detect`:
+`rally`, `uplift` and `bounce`. `scripts/run_2a.py` enqueues all four and claims
+each with `runner.run_one`, so every job goes through the same claim, heartbeat,
+lease and `finish` path a worker uses. Nothing shortcuts the queue.
+
+Run on video 10, three times, over three frame ranges chosen to contain one
+annotated rally each. All three succeeded end to end, 12 jobs, no failures.
+
+| | 0 to 300 | 1600 to 1800 | 3050 to 3350 |
+|---|---|---|---|
+| detect | 299 detections | 199 | 299, with `confidence` |
+| rally | 1 rally, 56 to 169 | 1, 1672 to 1770 | 2, 3074 to 3083 and 3122 to 3348 |
+| uplift | 1 trajectory, 114 samples | 1 | 2 |
+| bounce | 1 bounce | 2 | 0 |
+
+**Rows now in the main project: 4 rallies, 4 trajectories, 3 bounces and 3
+calibrations.** Before today those tables had never held a row. The calibration
+rows record the 13 keypoints each set of spans was computed from, and their
+held out net top corners reproject at 5.49, 3.32 and 1.57 px, which is the check
+that the annotated keypoint frame belongs to the same camera as the clip: the
+third run's keypoints come from frame 3733, 533 frames outside its own range.
+
+**Only the third run's detections carry `confidence`**, because the first two
+predate the change. That is also the first end to end exercise of the new
+column: 299 rows, range 0.738 to 1.086, all above the 0.1 floor.
+
+**No throughput figure comes out of any of these runs.** All three ran while the
+off-rally measurement was using the same GPU, so a `compute_p50_ms` of 454 to
+461 ms is a contended number and is not comparable to the 265 ms this file
+budgets with. It is recorded here only so nobody later reads it as a regression.
+
+### What the rows say, against the annotations
+
+`python scripts/run_2a.py --video 10 --check-only` reproduces this. It is a
+shape check on the same footing as the boundary offsets above: TTHQ's `Bounce`
+events are a cross check, not ground truth, and there is no `eval_runs` row.
+
+| Rally | Annotated bounces | Found | Offset |
+|---|---|---|---|
+| 56 to 169 | 80, 101, 132, 158 | 132 | 0 frames |
+| 1672 to 1770 | 1697, 1715, 1742, 1765 | 1714, 1742 | -1 and 0 frames |
+| 3122 to 3348 | 3146, 3166, 3203, 3225, 3263, 3279 | none | |
+
+**3 of 14 annotated bounces inside the produced rallies were found, and no
+bounce was produced that has no annotated bounce within 3 frames.** The
+denominator is annotated bounces inside these three spans and nothing else.
+Placement of the three: (+0.462, +0.061), (+0.571, -0.057) and
+(-0.910, -0.157) metres from the table centre, all comfortably inside the table.
+
+Rally boundaries over the same three: starts at -14, -18 and -17 frames against
+the annotated `Begin`, ends at -6, -5 and +52 against the `End`.
+
+### The five that were missed, and why, which is the more useful result
+
+The bounce detector refuses a contact whose fitted branches meet more than one
+ball diameter from the surface. `CONTACT_TOLERANCE_M` is a physical bound and
+was not touched. What the trajectory was doing at each missed contact:
+
+| Annotated bounce | Lowest reconstructed height nearby |
+|---|---|
+| 80 | +0.142 m |
+| 101 | -0.051 m |
+| 158 | +0.371 m |
+| 1697 | -0.719 m |
+| 1765 | +0.233 m |
+| 3146 | -0.693 m |
+| 3166 | +0.184 m |
+| 3203 | -0.722 m |
+| 3225 | +0.630 m |
+| 3263 | -0.419 m |
+| 3279 | -0.214 m |
+
+Four of the eleven put the ball more than 40 cm **below** the playing surface,
+which is close to floor level and is not a near miss on a tolerance.
+
+**This is uplift, not bounce detection, and not the detector.** The ball
+detections are good: the recorded run in `backend/corpus/off_rally`, same
+detector and same clips, sits **0.9 px from TTHQ's annotated ball centres on
+video 03 and 0.8 px on video 10**, median, over 209 and 105 annotated frames.
+Shifting the comparison by one frame in either direction gives 14 to 25 px,
+which is also what pins the frame alignment between the media on disk and the
+annotations. What is wrong is the height,
+and one of the five puts the ball 0.72 m below the playing surface, which is
+roughly floor level.
+
+**It is the first measurement of a gap this file recorded as unmeasured.** The
+uplift section above measures 2.7 cm mean error within two frames of a contact,
+on synthetic trajectories through an exact pinhole camera, and says in terms
+that the gap between that and broadcast footage "is unmeasured and must not be
+assumed small". On broadcast footage, at contacts, the heights are 5 to 72 cm
+out. The synthetic figure was not wrong; it was measured on a different thing.
+
+Two things follow, and neither is a change to any threshold.
+
+**The guard is doing what it was built to do.** `CONTACT_TOLERANCE_M` was added
+on 2026-08-12 with the cost stated at the time: a trajectory biased more than
+40 mm above the surface loses its contacts entirely, measured headroom 15.8 mm
+on the tightest of 16 synthetic contacts. That cost has now been paid on real
+footage, in the open, with `Bounce.contact_height_m` and the reconstructed
+heights above showing exactly which contacts went and why. Widening the bound to
+recover them would be adjusting a physical constant to improve a count, and the
+three contacts it does find are at 0, -1 and 0 frames from the annotation with
+no false positives, which is what the guard buys.
+
+**Bounce placement is the accurate case for uplift and it is still not
+accurate enough here.** The uplift section's argument for the whole design is
+that accuracy tracks the table contact. That argument holds on synthetic data
+and has now been measured once on real data, where it does not hold well enough
+for 11 of 14 contacts to survive a 40 mm bound. This does not block Phase 2a,
+whose exit condition asks for rows and gets them, and it is the largest single
+open question going into Phase 4.
 
 ---
 

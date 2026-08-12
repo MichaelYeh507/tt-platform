@@ -57,6 +57,12 @@ STD32 = np.array(STD, dtype=np.float32)
 # size, not at the model's input size.
 EVAL_WIDTH, EVAL_HEIGHT = 1920, 1080
 
+# `tabledetection/helper_tabledetection.py::THRESHOLD`. The peak activation
+# upstream intended to gate visibility on, and does not: see
+# `BallDetectorEngine.predict_triplet_with_peak`. Mirrored rather than imported
+# so nothing here needs the hub cache at import time.
+PEAK_THRESHOLD = 0.1
+
 
 def _upstream_extract_position():
     """The subpixel extractor `interface.py` uses, imported from the hub cache.
@@ -206,8 +212,40 @@ class BallDetectorEngine:
             keys: optional [prev_key, current_key, next_key] for the cache.
 
         Returns:
-            (x, y, visibility) in 1920x1080 coordinates. Visibility is 1 when the
-            peak heatmap activation reached 0.1, otherwise 0.
+            (x, y, flag) in 1920x1080 coordinates, exactly as upstream returns
+            it. **The flag is always 1.** See `predict_triplet_with_peak`, which
+            is what a caller wanting a real confidence should use.
+        """
+        return self.predict_triplet_with_peak(frames, keys)[0]
+
+    def predict_triplet_with_peak(self, frames, keys=None) -> tuple[np.ndarray, float]:
+        """The same detection, plus the peak heatmap activation behind it.
+
+        Same arguments as `predict_triplet`. Returns `(positions, peak)` where
+        `positions` is upstream's `(x, y, flag)` untouched and `peak` is the
+        maximum activation over the predicted heatmap.
+
+        **The peak is not bounded by 1.** The model regresses a Gaussian rather
+        than a distribution and nothing normalises the output, so values above 1
+        are ordinary: over 299 frames of video 10 the range is 0.738 to 1.086,
+        and over the head clips it reaches 1.128. Upstream compares it against a
+        0.1 threshold, which is all it is: a floor, not a probability.
+
+        **Upstream's visibility flag carries no information: it is 1 for every
+        input.** `tabledetection/helper_tabledetection.py::extract_position_torch_gaussian`
+        writes `KEYPOINT_INVISIBLE` when the peak activation is under its 0.1
+        threshold and then, at the end of the same loop body, unconditionally
+        overwrites the field with `KEYPOINT_VISIBLE`. An all zero heatmap comes
+        back flagged visible; `tests/test_ball_detector.py` pins that. So the
+        threshold is dead code and nothing downstream may read the flag as a
+        detection gate.
+
+        That matters here rather than being trivia. The detector returns the
+        argmax of a heatmap whatever the frame contains, so on a crowd shot it
+        still reports a position, and rally segmentation needs a quantity that
+        distinguishes those. The peak activation is that quantity and upstream
+        computes it and discards it. Nothing about the model changes: this reads
+        a tensor the forward pass already produced.
         """
         if len(frames) != 3:
             raise ValueError(f"expected a triplet, got {len(frames)} frames")
@@ -218,8 +256,9 @@ class BallDetectorEngine:
 
         with torch.no_grad():
             preds, _ = self.model(tensor.unsqueeze(0))
+            peak = float(preds.max().item())
             positions = self._extract_position(preds, EVAL_WIDTH, EVAL_HEIGHT)
-        return positions.squeeze(0).squeeze(0)
+        return positions.squeeze(0).squeeze(0), peak
 
     def reset_cache(self) -> None:
         self._cache.clear()

@@ -18,6 +18,8 @@ import pytest
 
 from src.engines.ball_detector import (
     MEAN,
+    PEAK_THRESHOLD,
+    BallDetectorEngine,
     MEAN32,
     STD,
     STD32,
@@ -102,3 +104,81 @@ def test_resize_happens_before_normalisation(frame):
     """Order matters: resizing normalised floats is not the same operation."""
     out = normalize_float32(frame, SIZE)
     assert out.shape == (SIZE[1], SIZE[0], 3)
+
+
+# ------------------------------------------- what upstream's flag actually is
+
+def test_upstreams_visibility_flag_is_true_for_every_input():
+    """**The flag says nothing, and this pins that it says nothing.**
+
+    `tabledetection/helper_tabledetection.py::extract_position_torch_gaussian`
+    writes KEYPOINT_INVISIBLE when the peak activation is under its threshold
+    and then overwrites the field with KEYPOINT_VISIBLE at the end of the same
+    loop body, on every path. So the threshold is dead code and the flag is 1
+    for any input at all, including a heatmap that is entirely zero.
+
+    This is not a test of the borrowed detector, which `CLAUDE.md` says not to
+    write. It is a test of a contract this project reads: `detections.visible`
+    is filled from that flag, `docs/REPRO-RESULTS.md` divides a PCK by it, and
+    rally segmentation needs to know that neither is a filter. If upstream ever
+    fixes the overwrite, this test fails and every place that assumed the flag
+    was meaningless gets revisited, which is the opposite of the failure mode
+    where a column quietly changes meaning.
+    """
+    torch = pytest.importorskip("torch", reason="the hub cache needs torch")
+    import sys
+
+    hub_dir = Path(torch.hub.get_dir()) / "KieDani_UpliftingTableTennis_main"
+    if not hub_dir.is_dir():
+        pytest.skip("torch.hub cache not present")
+    if str(hub_dir) not in sys.path:
+        sys.path.insert(0, str(hub_dir))
+    from tabledetection.helper_tabledetection import (
+        KEYPOINT_VISIBLE,
+        THRESHOLD,
+        extract_position_torch_gaussian,
+    )
+
+    silent = torch.zeros(1, 1, 12, 16)
+    assert float(silent.max()) < THRESHOLD
+    flag = extract_position_torch_gaussian(silent, 1920, 1080)[0, 0, 2]
+    assert flag == KEYPOINT_VISIBLE
+
+    # And the threshold it was supposed to gate on is the one we mirror, so a
+    # change to it upstream does not leave our constant behind.
+    assert PEAK_THRESHOLD == THRESHOLD
+
+
+def test_the_peak_we_report_is_the_maximum_of_the_heatmap():
+    """`predict_triplet_with_peak` reads the tensor the forward pass already
+    produced. Nothing about the model changes, and the value is the one
+    upstream's own threshold is compared against."""
+    torch = pytest.importorskip("torch", reason="needs torch")
+
+    class OneHeatmap:
+        """Stands in for the model: returns a heatmap with a known maximum."""
+
+        def __init__(self, peak):
+            self.peak = peak
+
+        def __call__(self, tensor):
+            heatmap = torch.zeros(1, 1, 8, 8)
+            heatmap[0, 0, 3, 4] = self.peak
+            return heatmap, None
+
+    engine = BallDetectorEngine.__new__(BallDetectorEngine)
+    engine.model = OneHeatmap(0.37)
+    engine.device = "cpu"
+    engine.size = SIZE
+    engine.float32_normalize = True
+    engine.cache_frames = False
+    engine.cache_size = 0
+    engine._cache = {}
+    engine.cache_hits = engine.cache_misses = 0
+    engine._extract_position = lambda preds, w, h: np.zeros((1, 1, 3))
+
+    rng = np.random.RandomState(1)
+    frames = [rng.randint(0, 256, size=(216, 384, 3), dtype=np.uint8)
+              for _ in range(3)]
+    _, peak = engine.predict_triplet_with_peak(frames)
+    assert peak == pytest.approx(0.37)

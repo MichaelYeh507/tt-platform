@@ -1,0 +1,20 @@
+{
+  "video": "03",
+  "media": "03_head.mp4",
+  "engine": {
+    "model": "segformerpp_b0",
+    "float32_normalize": true,
+    "cache_frames": true,
+    "cache_size": 4,
+    "input_size": [
+      1920,
+      1088
+    ]
+  },
+  "start_frame": 0,
+  "end_frame": null,
+  "frames_written_this_run": 869,
+  "power_at_start": "discharging",
+  "wall_clock_s": 285.947,
+  "note": "wall clock is recorded for the record, not as a throughput figure. Power state above decides whether it means anything."
+}

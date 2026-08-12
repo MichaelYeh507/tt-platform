@@ -98,6 +98,31 @@ The visibility flag is set when the peak heatmap activation is at least 0.1. It
 rejected nothing here, so the denominator is the whole test set. That is a
 property of this model on this split, not a guarantee.
 
+**Correction, 2026-08-12. The sentence above describes an intention and not the
+code, and the flag rejects nothing on any split.**
+`tabledetection/helper_tabledetection.py::extract_position_torch_gaussian` sets
+the flag to `KEYPOINT_INVISIBLE` when the peak activation is below its 0.1
+threshold and then, at the end of the same loop body, overwrites the field with
+`KEYPOINT_VISIBLE` on every path. A heatmap that is entirely zero comes back
+flagged visible; `tests/test_ball_detector.py` now pins that, so a fix upstream
+surfaces as a failing test.
+
+What this changes and what it does not. **The PCK values in this document stand
+unaltered**, because the denominator was the whole 743 frame split either way
+and upstream's own PCK function agreed with the counts computed here to 1e-9 at
+every tolerance, which is asserted in `repro_balldetection.py`. What it changes
+is what the row "predictions flagged visible: 743" means: it is a count of the
+split, not a filter that happened to pass everything, and "it rejected nothing
+here" is true of every possible input rather than of this one. Item 2 under
+*Items to raise* below is affected in the same way and its remedy,
+`eval_runs.eligible_n`, is unaffected.
+
+Recorded rather than edited away, and the reason it was found is worth keeping:
+rally segmentation needed a per frame confidence, went looking for one in
+`detections.visible`, and found a column that is true for every row of broadcast
+footage including crowd shots. See `docs/PROJECT-STATE.md` and migration
+`0005_detection_confidence_comments.sql`.
+
 ### Error distribution
 
 | Measurement | Value |

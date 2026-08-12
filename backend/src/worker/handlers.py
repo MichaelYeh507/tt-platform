@@ -1,22 +1,34 @@
-"""Job handlers. Phase 1 ships one: `detect`.
+"""Job handlers. Four now: `detect`, `rally`, `uplift` and `bounce`.
 
-The rest of the kinds in the `jobs` check constraint are Phase 2 and are
-deliberately not stubbed. A registered handler that silently does nothing would
-let a job succeed without producing anything, and a succeeded job with no rows is
-worse than a failed one because nothing looks wrong.
+`detect` shipped in Phase 1, because that phase's exit condition is a job
+running end to end and writing rows. The other three are Phase 2a's exit
+condition, which asks for one clip to produce rallies, bounces in table
+coordinates and 3D trajectories, and they are in that order for a reason the
+schema enforces: `trajectories.rally_id` and `bounces.rally_id` are `not null`,
+so nothing downstream of segmentation can be written until a rally row exists.
 
-`detect` exists now because Phase 1's exit condition is a job running end to end
-and writing rows, and detection is the only stage the project can already do.
+The remaining kinds in the `jobs` check constraint are still deliberately not
+stubbed. A registered handler that silently does nothing would let a job succeed
+without producing anything, and a succeeded job with no rows is worse than a
+failed one because nothing looks wrong.
+
+**Every handler reads its inputs on one connection, computes, and writes on
+another.** That is not style. A handler that holds a connection across minutes
+of inference has it reaped by the session pooler, which cost a whole job on
+2026-08-12; see `_write` and `docs/PROJECT-STATE.md`.
 """
 
 from __future__ import annotations
 
+import json
 import math
 import os
 import time
 from collections import deque
 from pathlib import Path
 from typing import Optional
+
+import numpy as np
 
 from src.db import connect
 from src.worker.runner import register
@@ -60,7 +72,7 @@ def detect(job: dict) -> dict:
     """
     import cv2
 
-    from src.engines.ball_detector import BallDetectorEngine
+    from src.engines.ball_detector import PEAK_THRESHOLD, BallDetectorEngine
 
     config = job.get("config") or {}
     source_ref, _ = _source_ref(job["id"])
@@ -118,12 +130,22 @@ def detect(job: dict) -> dict:
                 continue
 
             _t0 = time.perf_counter()
-            x, y, visible = engine.predict_triplet(list(window), list(keys))
+            position, peak = engine.predict_triplet_with_peak(
+                list(window), list(keys)
+            )
             call_s.append(time.perf_counter() - _t0)
+            x, y = position[0], position[1]
             # The centre frame of the triplet, which is one behind the last
             # frame read.
             centre = index - 2
-            rows.append((job["id"], centre, float(x), float(y), bool(visible)))
+            # `visible` is the threshold upstream's flag was supposed to carry
+            # and does not: its own extractor overwrites the flag with "visible"
+            # on every path, so the column would be true for every row. See
+            # migration 0005 and `predict_triplet_with_peak`. The peak itself
+            # goes in `confidence`, because it is the only number the model
+            # produces that says how strongly it found anything.
+            rows.append((job["id"], centre, float(x), float(y),
+                         bool(peak >= PEAK_THRESHOLD), float(peak)))
     finally:
         cap.release()
 
@@ -197,9 +219,354 @@ def _write(rows: list[tuple]) -> int:
         with conn.cursor() as cur:
             for start in range(0, len(rows), BATCH_ROWS):
                 cur.executemany(
-                    "insert into detections (job_id, frame_idx, x_px, y_px, visible) "
-                    "values (%s, %s, %s, %s, %s)",
+                    "insert into detections (job_id, frame_idx, x_px, y_px, "
+                    "visible, confidence) values (%s, %s, %s, %s, %s, %s)",
                     rows[start:start + BATCH_ROWS],
                 )
         conn.commit()
     return len(rows)
+
+
+# ---------------------------------------------------------------- Phase 2a
+#
+# Three handlers, run in this order, because the schema requires it. A rally row
+# has to exist before a trajectory can reference it, and a trajectory has to
+# exist before its bounces can be found.
+
+
+def _video_row(job_id: str) -> dict:
+    """The video a job is for, with the fields the pipeline needs from it."""
+    with connect() as conn:
+        row = conn.execute(
+            "select v.id, v.source_ref, v.fps, v.frame_count from jobs j "
+            "join videos v on v.id = j.video_id where j.id = %s",
+            (job_id,),
+        ).fetchone()
+    if row is None:
+        raise RuntimeError(f"job {job_id} has no video")
+    return {"id": row[0], "source_ref": row[1],
+            "fps": float(row[2]) if row[2] is not None else None,
+            "frame_count": row[3]}
+
+
+def _detections(video_id: str, detect_job_id: Optional[str],
+                start: Optional[int], end: Optional[int]) -> tuple[str, list]:
+    """Detections for one video, from one `detect` job.
+
+    Defaults to the most recent succeeded `detect` job for the video rather than
+    to every detection ever written for it. Two detect runs over the same frames
+    are two opinions, and silently unioning them would give a frame two
+    positions with no way to say which model held either.
+    """
+    with connect() as conn:
+        if detect_job_id is None:
+            found = conn.execute(
+                "select id from jobs where video_id = %s and kind = 'detect' "
+                "and status = 'succeeded' order by finished_at desc nulls last "
+                "limit 1",
+                (video_id,),
+            ).fetchone()
+            if found is None:
+                raise RuntimeError(
+                    f"video {video_id} has no succeeded detect job to read "
+                    f"detections from"
+                )
+            detect_job_id = found[0]
+
+        clauses = ["job_id = %s"]
+        params: list = [detect_job_id]
+        if start is not None:
+            clauses.append("frame_idx >= %s")
+            params.append(start)
+        if end is not None:
+            clauses.append("frame_idx <= %s")
+            params.append(end)
+        rows = conn.execute(
+            f"select frame_idx, x_px, y_px from detections "
+            f"where {' and '.join(clauses)} order by frame_idx",
+            params,
+        ).fetchall()
+    return str(detect_job_id), rows
+
+
+def _keypoints_from(config: dict, video_id: str) -> "np.ndarray":
+    """The 13 table keypoints in pixels, from the config or from a calibration.
+
+    Two sources and no third. A job may carry them in its config, which is how
+    the first run over a clip gets them, or they are read back from the
+    `calibrations` row an earlier job of the same video wrote. There is no
+    fallback to a table detector: on one clip TTHQ's ground truth keypoints are
+    available, and using them keeps a measurement about the ball from depending
+    on a second model's errors.
+    """
+    raw = config.get("keypoints")
+    if raw is not None:
+        points = np.asarray(raw, dtype=float)
+        if points.shape != (13, 2):
+            raise RuntimeError(
+                f"config keypoints must be 13 by 2 pixels, got {points.shape}"
+            )
+        return points
+
+    with connect() as conn:
+        row = conn.execute(
+            "select c.keypoints from calibrations c join jobs j on j.id = c.job_id "
+            "where j.video_id = %s order by c.frame_idx limit 1",
+            (video_id,),
+        ).fetchone()
+    if row is None:
+        raise RuntimeError(
+            f"video {video_id} has no calibration and the job config carries no "
+            f"keypoints"
+        )
+    return np.asarray(row[0], dtype=float)
+
+
+@register("rally")
+def rally(job: dict) -> dict:
+    """Segment a video into rallies and write `rallies` rows.
+
+    Config, all optional except the keypoints on a clip's first run:
+        keypoints        13 table keypoints in 1920x1080 pixels
+        keypoint_source  free text provenance, echoed into the job result
+        detect_job_id    which detect job's detections to read
+        start_frame, end_frame
+        fps              overrides the video row
+
+    Writes one `calibrations` row for the keypoints it used and then the
+    rallies, in one transaction. A rally whose calibration is missing cannot be
+    interpreted, and a calibration with no rallies is not evidence of anything.
+
+    **The calibration is written even though the keypoints came in from
+    outside.** They are what the spans were computed from, so recording them is
+    the difference between a reproducible result and one whose inputs live in a
+    job's config and nowhere else.
+
+    **The segmentation parameters are not configurable per job, deliberately.**
+    The entry density, the exit gap, the floor and the support ratio live in
+    `src/api/services/rally.py`, so they are versioned in git and every run of
+    every video used the same ones. A config override would let two rallies in
+    the same table be produced by two different rules with nothing in the row
+    saying which, and the whole point of Phase 4 is comparing rates that are
+    comparable. Changing one is a commit.
+    """
+    from src.api.services import calibration as cal
+    from src.api.services import rally as segmentation
+
+    config = job.get("config") or {}
+    video = _video_row(job["id"])
+    fps = float(config.get("fps") or video["fps"] or 50.0)
+
+    detect_job_id, rows = _detections(
+        video["id"], config.get("detect_job_id"),
+        config.get("start_frame"), config.get("end_frame"),
+    )
+    if not rows:
+        raise RuntimeError(
+            f"detect job {detect_job_id} wrote no detections in that range, so "
+            f"there is nothing to segment"
+        )
+
+    keypoints = _keypoints_from(config, video["id"])
+    pose = cal.camera_from_keypoints(keypoints)
+    scale = segmentation.metres_per_pixel_at_table(pose)
+
+    frames = np.array([r[0] for r in rows], dtype=np.int64)
+    points = np.array([[float(r[1]), float(r[2])] for r in rows])
+    in_play = segmentation.in_play_flags(frames, points, pose, scale, fps=fps)
+    spans = segmentation.spans_from_flags(frames, in_play)
+
+    with connect() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "insert into calibrations (job_id, frame_idx, keypoints, homography) "
+                "values (%s, %s, %s, %s)",
+                (job["id"], int(frames[0]), json.dumps(keypoints.tolist()),
+                 json.dumps(pose.homography.tolist())),
+            )
+            for span in spans:
+                cur.execute(
+                    "insert into rallies (video_id, job_id, start_frame, end_frame, "
+                    "shot_count, source) values (%(video_id)s, %(job_id)s, "
+                    "%(start_frame)s, %(end_frame)s, %(shot_count)s, %(source)s)",
+                    span.as_row(video["id"], job["id"]),
+                )
+        conn.commit()
+
+    return {
+        "rallies_written": len(spans),
+        "detections_read": len(rows),
+        "detect_job_id": detect_job_id,
+        "frames_in_play": int(np.count_nonzero(in_play)),
+        "frame_range": [int(frames[0]), int(frames[-1])],
+        "keypoint_source": config.get("keypoint_source"),
+        "net_top_residual_px": round(float(pose.net_top_residual_px), 3),
+        "spans": [span.as_dict() for span in spans],
+    }
+
+
+@register("uplift")
+def uplift(job: dict) -> dict:
+    """Reconstruct a 3D trajectory per rally and write `trajectories` rows.
+
+    Config, all optional:
+        detect_job_id, keypoints, checkpoint, fps
+
+    One trajectory per rally that has none. A rally whose detections are too
+    sparse to uplift is skipped and counted rather than raising: one bad rally
+    is not a reason to lose the rest of a match, and the count of skipped
+    rallies in the job result is what keeps the omission visible.
+    """
+    from src.api.services.uplift import uplift_span
+    from src.engines.uplifter import UpliftEngine
+
+    config = job.get("config") or {}
+    video = _video_row(job["id"])
+    fps = float(config.get("fps") or video["fps"] or 50.0)
+    keypoints = _keypoints_from(config, video["id"])
+
+    with connect() as conn:
+        rallies = conn.execute(
+            "select r.id, r.start_frame, r.end_frame from rallies r "
+            "where r.video_id = %s and not exists ("
+            "  select 1 from trajectories t where t.rally_id = r.id) "
+            "order by r.start_frame",
+            (video["id"],),
+        ).fetchall()
+    if not rallies:
+        raise RuntimeError(
+            f"video {video['id']} has no rally without a trajectory. Run a "
+            f"rally job first; trajectories.rally_id is not null"
+        )
+
+    detect_job_id, rows = _detections(video["id"], config.get("detect_job_id"),
+                                      None, None)
+    by_frame = {int(r[0]): (float(r[1]), float(r[2])) for r in rows}
+
+    engine = UpliftEngine(checkpoint=config.get("checkpoint", "ours"))
+    written: list[tuple] = []
+    skipped: list[dict] = []
+    call_s: list[float] = []
+    for rally_id, start, end in rallies:
+        frames = np.array([f for f in sorted(by_frame) if start <= f <= end],
+                          dtype=np.int64)
+        if len(frames) < 2:
+            skipped.append({"rally_id": str(rally_id), "detections": int(len(frames)),
+                            "why": "fewer than two detections in the span"})
+            continue
+        ball_px = np.array([by_frame[int(f)] for f in frames])
+
+        _t0 = time.perf_counter()
+        trajectory = uplift_span(engine, frames, ball_px, keypoints, fps=fps)
+        call_s.append(time.perf_counter() - _t0)
+
+        finite = np.isfinite(trajectory.positions_m).all(axis=1)
+        if not finite.any():
+            skipped.append({"rally_id": str(rally_id), "detections": int(len(frames)),
+                            "why": "no window produced a finite position"})
+            continue
+        points = [
+            {"t": round(float(f - frames[0]) / fps, 6), "frame": int(f),
+             "x": round(float(p[0]), 6), "y": round(float(p[1]), 6),
+             "z": round(float(p[2]), 6)}
+            for f, p, ok in zip(trajectory.frames, trajectory.positions_m, finite)
+            if ok
+        ]
+        written.append((rally_id, job["id"], json.dumps(points),
+                        json.dumps(trajectory.spin.tolist())))
+
+    with connect() as conn:
+        with conn.cursor() as cur:
+            cur.executemany(
+                "insert into trajectories (rally_id, job_id, points, spin) "
+                "values (%s, %s, %s, %s)",
+                written,
+            )
+        conn.commit()
+
+    return {
+        "trajectories_written": len(written),
+        "rallies_considered": len(rallies),
+        "rallies_skipped": skipped,
+        "detect_job_id": detect_job_id,
+        "engine": engine.describe(),
+        **compute_stats(call_s),
+    }
+
+
+@register("bounce")
+def bounce(job: dict) -> dict:
+    """Find contacts in each trajectory and write `bounces` rows.
+
+    Reads `trajectories`, never detections. A bounce is a fact about height,
+    which is what a single camera does not measure and what uplift is for.
+
+    **`bounces.frame_idx` is an integer and a contact is not.** The two fitted
+    free fall branches meet between samples, and `bounce.find_bounces` returns
+    that fractional frame because the timing precision is real. The column
+    rounds it, so up to half a frame, 10 ms at 50 fps, is lost from the
+    timestamp. Nothing is lost from the placement: `x_m` and `y_m` are evaluated
+    at the fractional time before any rounding happens.
+
+    Off table contacts are written with `side` null rather than dropped, for the
+    reason `bounce.py` gives: a ball hitting the floor is an event, and
+    discarding it silently would make the count of contacts disagree with the
+    count of bounces for a reason nothing recorded.
+    """
+    from src.api.services.bounce import find_bounces
+
+    config = job.get("config") or {}
+    video = _video_row(job["id"])
+    fps = float(config.get("fps") or video["fps"] or 50.0)
+
+    with connect() as conn:
+        trajectories = conn.execute(
+            "select t.id, t.rally_id, t.points from trajectories t "
+            "join rallies r on r.id = t.rally_id "
+            "where r.video_id = %s and not exists ("
+            "  select 1 from bounces b where b.rally_id = t.rally_id) "
+            "order by r.start_frame",
+            (video["id"],),
+        ).fetchall()
+    if not trajectories:
+        raise RuntimeError(
+            f"video {video['id']} has no trajectory without bounces. Run an "
+            f"uplift job first"
+        )
+
+    rows: list[tuple] = []
+    per_rally: list[dict] = []
+    for _, rally_id, points in trajectories:
+        frames = np.array([p["frame"] for p in points], dtype=float)
+        positions = np.array([[p["x"], p["y"], p["z"]] for p in points])
+        found = find_bounces(frames, positions, fps=fps)
+        per_rally.append({
+            "rally_id": str(rally_id),
+            "samples": len(points),
+            "bounces": len(found),
+            "off_table": sum(1 for b in found if not b.on_table),
+            "contact_height_m": [round(b.contact_height_m, 4) for b in found],
+        })
+        for contact in found:
+            rows.append((
+                rally_id, job["id"], int(round(contact.frame)),
+                float(contact.x_m), float(contact.y_m),
+                ("near" if contact.x_m < 0 else "far") if contact.on_table else None,
+                "model",
+            ))
+
+    with connect() as conn:
+        with conn.cursor() as cur:
+            cur.executemany(
+                "insert into bounces (rally_id, job_id, frame_idx, x_m, y_m, "
+                "side, source) values (%s, %s, %s, %s, %s, %s, %s)",
+                rows,
+            )
+        conn.commit()
+
+    return {
+        "bounces_written": len(rows),
+        "trajectories_read": len(trajectories),
+        "off_table": sum(1 for r in rows if r[5] is None),
+        "per_rally": per_rally,
+    }
