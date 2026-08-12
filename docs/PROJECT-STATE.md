@@ -294,13 +294,27 @@ browser session but not against the transcript.
 
 ---
 
-## Not done, and why
+## Continuous integration
 
-**CI is written but unverified on GitHub.** `.github/workflows/test.yml` exists,
-`requirements-ci.txt` installs cleanly into a fresh venv, and the suite passes in
-that venv. What is unverified is the runner itself, because verifying it needs a
-commit and a push, and commits in this repository are written by the author
-rather than by the agent. The workflow is ready to be pushed.
+**Green on a clean checkout, first run**, 2026-08-11. Repository published at
+`github.com/MichaelYeh507/tt-platform`, branch `main`, commit `f07a3f5`.
+Workflow run 31535214109, every step succeeded including
+`pip install -r backend/requirements-ci.txt` on a clean ubuntu-latest runner.
+
+That install is the part local verification could not establish. A fresh venv on
+this Windows machine shares its pip cache and its wheel availability with the
+machine that built the lock file; the runner shares neither, so it is the only
+thing that proves `requirements-ci.txt` resolves from PyPI alone with the CUDA
+wheels stripped.
+
+Locally, in a CI shaped venv, that same file gives 212 collected, 148 passed,
+64 skipped, 0 failed. The runner's per test counts are not recorded here because
+reading them needs an authenticated log download, and no number enters this file
+that was not measured. The step conclusions were read from the public jobs API.
+
+---
+
+## Not done, and why
 
 **`requirements.txt` carries three lines that will not resolve from PyPI.**
 `torch`, `torchvision` and `torchaudio` are pinned at `+cu124` local version
