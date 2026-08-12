@@ -924,6 +924,16 @@ Time box: August window at daily intensity, hard checkpoint at semester start.
       constraints enforce producer properties including that percentiles cannot
       be written without their count, which is hard rule 1 applied to the schema.
       Applied to both projects
+- [x] **The coordinate frame was documented wrong in the schema. Fixed
+      2026-08-12**, migration `0004_coordinate_frame_comments.sql`.
+      `bounces.x_m` was commented "metres from near-left corner"; the code
+      measures from the **centre of the table**, which is upstream's convention,
+      is the frame the 13 keypoints are defined in, and makes `side` the sign of
+      x. A corner origin would mean a translation applied one way on write and
+      the other on read, which is exactly the shape of bug `FAILURE-MODES` is
+      full of. `0001_init.sql` is applied to both projects so it was not edited;
+      the frame is now stated in column comments on `bounces`, `trajectories`
+      and `calibrations`, which is additive metadata. Applied to both projects
 - [x] **What "200 rally boundaries" counts. Decided 2026-08-12: one event, a
       start or an end, not a rally.** Section 11 asks for "median boundary offset
       in frames", which is computed per boundary point, and the gates are named

@@ -48,7 +48,12 @@ MIGRATIONS = Path(__file__).resolve().parent.parent / "migrations"
 # refuses to apply itself on a Supabase database, so this list is the second of
 # two independent protections rather than the only one.
 LOCAL_ONLY_SHIM = "0000_local_auth_shim.sql"
-SCHEMA_MIGRATIONS = ("0001_init.sql", "0002_rls.sql", "0003_compute_percentiles.sql")
+SCHEMA_MIGRATIONS = (
+    "0001_init.sql",
+    "0002_rls.sql",
+    "0003_compute_percentiles.sql",
+    "0004_coordinate_frame_comments.sql",
+)
 
 
 def _main_database_url() -> str | None:

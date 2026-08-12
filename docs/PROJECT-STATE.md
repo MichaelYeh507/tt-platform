@@ -21,7 +21,7 @@ corrected, and the two Phase 2 definition questions decided.
 | 0 unblock | Closed |
 | 0.5 reproduction | Closed. PCK reproduced, preprocessing at 1.71x, failure modes characterised |
 | 1 foundation | **Closed 2026-08-11.** Both exit conditions met, below |
-| 2a pipeline on one clip | **Next.** Two blockers below to clear first |
+| 2a pipeline on one clip | **In progress.** Both blockers cleared. Calibration and bounce detection built, uplift next |
 | 3 labeling tool | Not started |
 | 2b pipeline at volume | Not started. Deliberately after Phase 3, for the 9.3x saving |
 
@@ -31,11 +31,24 @@ broadcast footage, so detection restricted to labeled rally spans is a 9.3x
 saving, and labeling needs no GPU. Nothing about Phase 3 moves; this is a split,
 not a reorder.
 
-**Blocking 2a**, both in the open items below: the worker's main connection is
-not resilient to the pooler closing it, which cost a whole job on 2026-08-12,
-and `compute_s` is a bare sum that cannot answer section 11's deployment cost
-question. The second is not strictly blocking but is cheaper before Phase 2
-writes job rows than after.
+**Both things blocking 2a were cleared on 2026-08-12.** The worker's main
+connection now survives the pooler closing it, and `compute_s` is a distribution
+rather than a sum. Both are recorded below.
+
+**Where 2a stands.** Spec section 13 orders the pipeline detection, calibration,
+uplift, bounce detection, rally segmentation.
+
+| Step | State |
+|---|---|
+| detection | Built in Phase 1, runs end to end |
+| calibration | **Built.** Homography, camera pose, 55 tests |
+| uplift | **Next.** Nothing else needs building before it |
+| bounce detection | **Built** against 3D input, 23 tests. Untested on a real trajectory because uplift is what produces one |
+| rally segmentation | Not started |
+
+Bounce detection was built before uplift because its input contract is fixed by
+physics and its tests are synthetic, so nothing about it waits on uplift. It has
+never seen a real trajectory, and that is the gap uplift closes.
 
 **Phase 1 exit condition, from spec section 13:** *`python fetch.py` rebuilds the
 corpus; a job runs end to end and writes rows.*
@@ -109,14 +122,21 @@ turning every RLS assertion vacuous.
 
 ## Tests
 
-**212 collected. 212 passed, 0 failed, 0 skipped** against the scratch project,
-with `TEST_DATABASE_URL` and `TTHQ_ANN_DIR` both set. Repeated across two
-consecutive drop and recreate cycles with identical results, which is what
-proves the migration restores the grants the schema drop removes.
+**310 collected. 310 passed, 0 failed, 0 skipped** against the scratch project
+on 2026-08-12, with `TEST_DATABASE_URL` and `TTHQ_ANN_DIR` both set. It was 212
+at the Phase 1 close; the 98 added since are the worker resilience tests, the
+compute distribution tests, calibration and bounce detection.
 
-**On a CI shaped environment, 212 collected, 148 passed, 64 skipped, 0 failed.**
-That is `requirements-ci.txt` installed into a fresh venv with no torch, no
-database and no annotation archive. Skips say why rather than vanishing.
+**With no database and no annotation archive, 236 passed, 74 skipped, 0
+failed.** Measured on 2026-08-12 by clearing `TEST_DATABASE_URL` and
+`TTHQ_ANN_DIR`. Torch is still importable in that run, so it is not the CI
+figure: it is the closest thing measurable on this machine without building a
+second venv. The Phase 1 CI shaped figure of 148 passed and 64 skipped came from
+`requirements-ci.txt` in a fresh venv and has not been re-measured since; the
+next CI run is what will replace it. Skips say why rather than vanishing.
+
+**Calibration and bounce detection need neither.** Both are pure geometry
+against synthetic fixtures, so the 78 tests covering them run everywhere.
 
 The 53 database tests ran against real Postgres for the first time on
 2026-08-11. They found seven defects, listed below. Before that date they had
@@ -741,12 +761,15 @@ for precision on the same grounds as excluding rather than clamping.
 floor is an event, and discarding it silently would make the count of contacts
 disagree with the count of bounces for a reason nothing recorded.
 
-**Open: `bounces.x_m` says "metres from near-left corner" and the code uses
-metres from the table centre.** Centre origin is upstream's convention, is what
-the keypoints use, and makes `side` the sign of x. The comment is in
-`0001_init.sql`, which is applied, so it should be corrected by a
-`comment on column` in a later migration rather than by editing an applied file.
-Raised, not done.
+**`bounces.x_m` said "metres from near-left corner" and the code uses metres
+from the table centre. Fixed 2026-08-12** by migration
+`0004_coordinate_frame_comments.sql`. Centre origin is upstream's convention, is
+what the keypoints use, and makes `side` the sign of x. `0001_init.sql` is
+applied to both projects so it was not edited; the frame is stated in column
+comments on `bounces.x_m`, `bounces.y_m`, `bounces.side`,
+`trajectories.points`, `calibrations.homography` and `calibrations.keypoints`,
+which is additive metadata and needs no schema change. Applied to both projects
+and read back from `pg_attribute`.
 
 ---
 
