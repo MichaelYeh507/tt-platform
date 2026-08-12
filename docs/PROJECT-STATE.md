@@ -1601,13 +1601,38 @@ What survives the guard:
 target of 200. The annotations are not the source of Phase 3 ground truth; they
 are at most a check on it.
 
-This is not as bad as it looks, and the reason is in `video_list.txt`.
-Entry 01 is `ffmpeg -ss 00:00:00 -to 00:10:00` over a full match on YouTube, so
-the annotated cut is the first ten minutes of a much longer source. Footage
-beyond the cut, from sources 01, 03 and 10, is outside the detector's training
-set for the same reason the cut is, and is bounded by match length rather than
-by TTHQ. Spec section 11 asks for "200+ boundaries across 3+ videos", and three
-is exactly how many clean sources exist.
+This is not as bad as it looks, and the reason is in `video_list.txt`. Each of
+the three is an `ffmpeg` section from the start of a much longer YouTube match,
+so footage past the section is outside the detector's training set for the same
+reason the section is, and is bounded by match length rather than by TTHQ. Spec
+section 11 asks for "200+ boundaries across 3+ videos", and three is exactly how
+many clean sources exist.
+
+**The sections are not all ten minutes, and the arithmetic below depends on
+that. Corrected 2026-08-12** from `backend/corpus/manifest.json`, which was
+generated from `video_list.txt`:
+
+| Entry | Section | fps | Frames in the cut | Frames on disk as a head |
+|---|---|---|---|---|
+| 01 | 00:00:00 to 00:10:00 | 50 | 30,000 | 7,851 |
+| 03 | 00:00:00 to 00:05:00 | 30 | 9,000 | 871 |
+| 10 | 00:00:00 to 00:05:00 | 50 | 15,000 | 6,301 |
+
+So the whole annotated corpus outside the detector's training set is **54,000
+frames, about 17 minutes**, of which 15,023 are the head clips already fetched
+and now spent as rally segmentation's development set. **That leaves 38,977
+frames, about 13 minutes, of clean footage that `fetch.py --only 01,03,10`
+already knows how to fetch today.** At the 1,553 frames per rally measured on
+these three videos that is roughly 25 rallies, so **about 50 boundaries against a
+Phase 3 target of 200.**
+
+**Phase 3 therefore needs footage past the annotated sections**, which is a
+different `ffmpeg` range over the same three YouTube ids. Reaching 200
+boundaries needs roughly 155,000 frames at that density, so about 116,000 more
+than the sections hold, which is 39 more minutes drawn from matches that run far
+longer than that. Nothing about the sources changes and no new contamination
+question opens; what is missing is a `fetch.py` mode that takes a range rather
+than the manifest's fixed one.
 
 **Decided 2026-08-12: a boundary is one event, a start or an end.** Section 11
 asks for "median boundary offset in frames", computed per boundary point, and
@@ -1623,9 +1648,17 @@ rally alongside the pooled figure, not by redefining the unit.
 
 **Decided 2026-08-12: Phase 3 footage comes from longer cuts of sources 01, 03
 and 10.** They are the only annotated videos outside the detector's training
-set, `video_list.txt` cuts them at ten minutes from full matches, and footage
-past the cut is clean for the same reason the cut is. `fetch.py` needs a longer
-cut mode; today it pulls heads.
+set, `video_list.txt` takes ten, five and five minutes from the start of full
+matches, and footage past those sections is clean for the same reason the
+sections are.
+
+**What `fetch.py` can and cannot do today, checked rather than assumed.**
+`--only 01,03,10` already fetches the whole annotated section, not a head;
+`--split test` is the mode that fetches heads. So the next 39,000 frames need no
+new code. **What it cannot do is fetch past the section**, because the range
+comes from `manifest.json` and is fixed per entry, and that is what the
+remaining 116,000 frames need. A range argument that overrides the manifest, and
+records the range it used, is the whole change.
 
 ---
 

@@ -963,10 +963,13 @@ Time box: August window at daily intensity, hard checkpoint at semester start.
       inherits the hard rule 5 exclusion. The clean annotated corpus is 58
       boundary events against a seeded gate of 100, so TTHQ's annotations are a
       cross check on our labels and not a source of them. `video_list.txt` cuts
-      these three at `-ss 00:00:00 -to 00:10:00` from full matches, so footage
-      past the cut is clean for the same reason the cut is, and bounded by match
-      length rather than by TTHQ. Section 11 asks for "3+ videos" and three is
-      how many clean sources exist. `fetch.py` needs to grow a longer-cut mode
+      these three at ten, five and five minutes from the start of full matches,
+      so footage past the cut is clean for the same reason the cut is, and
+      bounded by match length rather than by TTHQ. Section 11 asks for "3+
+      videos" and three is how many clean sources exist. **`fetch.py` needs to
+      grow a range mode**: the three sections hold 54,000 frames in total, 15,023
+      of which are the head clips now spent as rally segmentation's development
+      set, leaving about 50 boundaries of clean footage against a target of 200
 - [ ] **Two immutability triggers still read under the caller's RLS.**
       `frame_set_members_are_immutable_after_freeze` and
       `labels_are_immutable_after_freeze` do existence checks that a caller who
