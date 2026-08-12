@@ -22,7 +22,7 @@ free fall and projected through an exact pinhole camera is not broadcast
 footage, and the gap between the two is not measured here and should not be
 assumed small.
 
-The five questions, in the order they are answered:
+The six questions, in the order they are answered:
 
   1. Which coordinate frame does the model emit. Settled by scoring the same
      prediction against the same trajectory expressed both ways.
@@ -33,8 +33,9 @@ The five questions, in the order they are answered:
   4. How does it compare with fitting the physics directly, with and without
      detection noise. This is the borrow or build decision.
   5. Does bounce detection, run on an uplifted trajectory, recover a contact
-     that was put there on purpose. Bounce detection has only ever seen
-     synthetic 3D input; this is the first time it is fed a reconstruction.
+     that was put there on purpose. Feeding it a reconstruction for the first
+     time on 2026-08-12 is what found the defect in how it located a contact.
+  6. Does placing windows on the contacts help. Measured, and it does not.
 
 Usage:
     python scripts/repro_uplift.py
@@ -402,14 +403,18 @@ def question_five(engine, report):
           f"{candidate_but_refused}")
     print()
     print("  Read the z_min column against BALL_RADIUS = "
-          f"{cal.BALL_RADIUS}. Every miss above is one mechanism, not several:")
-    print("  bounce._refine locates a contact by asking when each fitted free fall")
-    print("  branch crosses an ABSOLUTE height of BALL_RADIUS, and declines when a")
-    print("  branch never gets there. On exact input that always works. On a")
-    print("  reconstruction whose height carries a few centimetres of error, a")
-    print("  branch that bottoms out above 2 cm is refused even though the vertical")
-    print("  velocity plainly reversed. bounce.py is NOT adjusted here to make this")
-    print("  number better; see docs/PROJECT-STATE.md for the open item.")
+          f"{cal.BALL_RADIUS}, and note it is the lowest SAMPLE rather than the")
+    print("  contact: the branches meet at the corner below it, about 17 mm lower.")
+    print()
+    print("  This section reported 10 of 16 before 2026-08-12, and all 6 misses were")
+    print("  one mechanism. `bounce._refine` located a contact by asking when each")
+    print("  fitted branch crossed an ABSOLUTE height of BALL_RADIUS, which a")
+    print("  distorted fit over reconstructed heights never reaches. The branches")
+    print("  are now intersected with each other instead, which does not depend on")
+    print("  either of them reaching a particular height, and a separate guard")
+    print("  `CONTACT_TOLERANCE_M` asks whether the contact happened near the table.")
+    print("  The old code never asked that: handed an arc turning around half a")
+    print("  metre up it reported a contact with a restitution of 0.943.")
     print()
     print("  Placement, where a contact was recovered, is the number Phase 2a wants")
     print("  and it is good: read the dpos column against 91 cm placement thirds.")

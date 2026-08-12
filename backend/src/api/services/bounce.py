@@ -16,6 +16,15 @@ sets the method: fitting one parabola through the minimum would round the corner
 off and put the contact in the wrong place, so the two branches are fitted
 separately and the contact is where they meet.
 
+Until 2026-08-12 that description was the intent and not the code, which instead
+asked when each branch crossed a fixed absolute height and averaged the two
+answers. The two agree while heights are trustworthy and part company when they
+are not, which is what uplift's reconstructions turned out to be: 6 of 16 real
+contacts were refused because a distorted branch fit turned around above 0.02 m
+and so never crossed it. The branches are now intersected with each other, and
+`CONTACT_TOLERANCE_M` carries the separate question of whether the contact
+happened near the table, which nothing here previously asked at all.
+
 Drag and spin are ignored. Over the 50 to 100 ms either side of a contact that
 this fits, a table tennis ball's trajectory departs from a parabola by far less
 than the detector's own resolution, and modelling either would mean fitting
@@ -65,6 +74,54 @@ MAX_BRACKET_GAP_FRAMES = 6
 # overdetermines a three parameter parabola, so the residual means something.
 BRANCH_SAMPLES = 4
 
+# How far from the playing surface the two branches may meet and still be
+# called a contact.
+#
+# **New on 2026-08-12, and it is the first guard of its kind here rather than a
+# replacement for one.** Until then a contact was located by asking when each
+# fitted branch crossed `contact_height_m` exactly. That was described as also
+# refusing a trajectory that never touched, and measurement shows it did not:
+# handed an arc turning around 0.5 m above the table, the old code reported a
+# contact, at a plausible time, with a restitution of 0.943. It could hardly do
+# otherwise, since a descending branch extrapolated forward keeps falling and
+# reaches any height below it, and an ascending branch extrapolated backwards
+# came from below. **There was no check that a contact happened near the table.**
+#
+# What the old crossing did do was fail when a branch fit was distorted enough
+# to turn around above `contact_height_m`, which is what uplift's reconstructed
+# heights produce and is how 6 of 16 real contacts came to be refused. That is a
+# failure driven by fitted curvature, not by a constant offset: on a clean
+# parabola the old code tolerated an offset of 5 cm without noticing.
+#
+# So the change is two separate things. The contact is now where the branches
+# meet, which is what this module always claimed and does not depend on either
+# branch reaching an absolute height. And whether it happened near the table is
+# now asked explicitly, here, which is a check the module did not previously
+# have.
+#
+# **One ball diameter, and it is a physical bound rather than a fitted one.** A
+# contact means the ball touched, so its centre was one radius up; twice that
+# allows for the ball being mislocated by its own size and no more. Chosen on
+# that reasoning rather than by trying values against a recovery rate that was
+# already known.
+#
+# **The cost, which is real and is the opposite of the old behaviour.** This
+# introduces a ceiling the old code did not have: a trajectory whose heights are
+# biased more than this above the surface loses its contacts entirely, where the
+# old code would have found them. Measured against uplift on 2026-08-12, the
+# branches met between 0.0022 and 0.0442 m across 16 contacts, so the tightest
+# case cleared this bound by 15.8 mm. That margin is finite, it is a property of
+# the reconstruction rather than of this module, and `Bounce.contact_height_m`
+# is reported so a caller can watch it rather than discover it as a silent loss
+# of recall.
+CONTACT_TOLERANCE_M = 2 * BALL_RADIUS
+
+# Below this, the two fitted branches have effectively the same curvature and
+# their difference is a straight line. That is the physically correct case
+# rather than a degenerate one, since both branches are free fall, so it is
+# handled rather than refused.
+_CURVATURE_EPSILON = 1e-9
+
 
 @dataclass(frozen=True)
 class Bounce:
@@ -84,6 +141,15 @@ class Bounce:
     speed_out_ms: float      # upward vertical speed leaving it
     restitution: float       # speed_out / speed_in
     residual_m: float        # worst departure of the fitted branches from the samples
+    contact_height_m: float  # height the two branches met at, above the surface
+
+    # `contact_height_m` costs nothing, because intersecting the branches
+    # produces it whether or not anyone asks. It is reported because it is the
+    # quantity whose drift hid a defect in this module for a whole phase: on
+    # exact input it sits at BALL_RADIUS and says nothing, and on a
+    # reconstruction it is the direct read on how far the heights are off. A
+    # caller comparing it against BALL_RADIUS across a rally is measuring the
+    # trajectory's vertical bias without needing ground truth.
 
     def as_row(self) -> dict:
         return asdict(self)
@@ -94,31 +160,49 @@ def _fit_height(times, heights):
     return np.polyfit(times, heights, 2)
 
 
-def _crossing_after(coefficients, height, t_from, descending: bool):
-    """When the fitted parabola passes through `height`.
+def _branch_intersection(down, up):
+    """Times where the two fitted branches cross each other.
 
-    Two roots exist; the descending branch wants the later one and the ascending
-    branch the earlier one, because those are the ones adjacent to the contact.
-    Returns None when the branch never reaches the contact height, which happens
-    on a trajectory that did not actually touch.
+    The contact is where the descending free fall meets the ascending one, which
+    is what this module's description of a contact as a corner already means.
+    Returns every real solution; the caller picks the one adjacent to the
+    candidate sample.
+
+    **Solved in the numerically stable form on purpose.** Both branches have the
+    curvature of gravity, so the quadratic coefficients nearly cancel and the
+    leading coefficient of the difference is small. That is the physical case
+    rather than an edge case, and the textbook `(-b +- sqrt(d)) / 2a` loses most
+    of its significant figures in exactly that regime.
     """
-    a, b, c = coefficients
-    if abs(a) < 1e-12:
-        return None
-    discriminant = b * b - 4 * a * (c - height)
+    a = down[0] - up[0]
+    b = down[1] - up[1]
+    c = down[2] - up[2]
+
+    if abs(a) < _CURVATURE_EPSILON:
+        # Equal curvature: the difference is a line and there is one crossing.
+        if abs(b) < _CURVATURE_EPSILON:
+            return []
+        return [-c / b]
+
+    discriminant = b * b - 4 * a * c
     if discriminant < 0:
-        return None
+        return []
     root = np.sqrt(discriminant)
-    roots = sorted([(-b - root) / (2 * a), (-b + root) / (2 * a)])
-    # Gravity is negative curvature, so the later root is the descending pass.
-    return roots[1] if descending else roots[0]
+    # One root from the well conditioned branch, the other from the product of
+    # the roots, so neither is computed by subtracting near equal numbers.
+    helper = -(b + np.copysign(root, b)) / 2.0
+    solutions = [helper / a]
+    if helper != 0.0:
+        solutions.append(c / helper)
+    return solutions
 
 
 def find_bounces(frames, positions_xyz, fps: float = 50.0,
                  contact_height_m: float = BALL_RADIUS,
                  min_gap_frames: int = MIN_GAP_FRAMES,
                  branch_samples: int = BRANCH_SAMPLES,
-                 max_bracket_gap_frames: int = MAX_BRACKET_GAP_FRAMES) -> list[Bounce]:
+                 max_bracket_gap_frames: int = MAX_BRACKET_GAP_FRAMES,
+                 contact_tolerance_m: float = CONTACT_TOLERANCE_M) -> list[Bounce]:
     """Find contacts with the table in a 3D trajectory.
 
     Args:
@@ -133,6 +217,9 @@ def find_bounces(frames, positions_xyz, fps: float = 50.0,
         max_bracket_gap_frames: decline a contact whose bracketing samples are
             further apart than this, because a wide gap can hide a whole arc
             and the fit would report a bounce that never happened.
+        contact_tolerance_m: how far from `contact_height_m` the two branches
+            may meet and still be called a contact. See
+            `CONTACT_TOLERANCE_M`, which is where the reasoning is.
 
     Returns:
         Bounces in frame order. Each carries `on_table`, so a contact off the
@@ -161,7 +248,7 @@ def find_bounces(frames, positions_xyz, fps: float = 50.0,
     for index in _candidates(heights, usable):
         bounce = _refine(index, frames, times, positions, usable,
                          contact_height_m, branch_samples,
-                         max_bracket_gap_frames)
+                         max_bracket_gap_frames, contact_tolerance_m)
         if bounce is None:
             continue
         if found and bounce.frame - found[-1].frame < min_gap_frames:
@@ -191,7 +278,7 @@ def _candidates(heights, usable):
 
 
 def _refine(index, frames, times, positions, usable, contact_height,
-            branch_samples, max_bracket_gap_frames):
+            branch_samples, max_bracket_gap_frames, contact_tolerance):
     """Locate the contact by intersecting the two free fall branches."""
     indices = np.flatnonzero(usable)
     at = int(np.flatnonzero(indices == index)[0])
@@ -211,17 +298,29 @@ def _refine(index, frames, times, positions, usable, contact_height,
     down = _fit_height(times[before], positions[before, 2])
     up = _fit_height(times[after], positions[after, 2])
 
-    contact_down = _crossing_after(down, contact_height, times[index], descending=True)
-    contact_up = _crossing_after(up, contact_height, times[index], descending=False)
-    if contact_down is None or contact_up is None:
+    # The contact is where the two branches meet. Of the solutions, the one
+    # adjacent to the candidate sample is the contact; the other belongs to
+    # wherever the two parabolas happen to cross again, which is far away and
+    # means nothing.
+    solutions = [t for t in _branch_intersection(down, up) if np.isfinite(t)]
+    if not solutions:
+        return None
+    contact_time = min(solutions, key=lambda t: abs(t - times[index]))
+
+    # A crossing outside the samples that produced the two fits is
+    # extrapolation, not a corner between them.
+    if not times[before[0]] <= contact_time <= times[after[-1]]:
         return None
 
-    # The two branches should agree on when the ball was at contact height. They
-    # will not exactly, and the midpoint is the estimate.
-    contact_time = (contact_down + contact_up) / 2.0
+    # Both branches pass through this height by construction, so it is a
+    # property of the trajectory rather than an assumption, and it is what says
+    # whether the ball was near the table when it turned around.
+    contact_height_m = float(np.polyval(down, contact_time))
+    if abs(contact_height_m - contact_height) > contact_tolerance:
+        return None
 
-    speed_in = -(2 * down[0] * contact_down + down[1])   # downward, positive
-    speed_out = 2 * up[0] * contact_up + up[1]           # upward, positive
+    speed_in = -(2 * down[0] * contact_time + down[1])   # downward, positive
+    speed_out = 2 * up[0] * contact_time + up[1]         # upward, positive
     if speed_in <= 0 or speed_out <= 0:
         return None
 
@@ -246,6 +345,7 @@ def _refine(index, frames, times, positions, usable, contact_height,
         speed_out_ms=float(speed_out),
         restitution=float(speed_out / speed_in),
         residual_m=residual,
+        contact_height_m=contact_height_m,
     )
 
 

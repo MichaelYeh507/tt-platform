@@ -10,7 +10,8 @@ the state it records lived in chat transcripts, which is the reason it now does
 not.
 
 Updated 2026-08-12: the 2.2x throughput gap resolved, the footage budget
-corrected, and the two Phase 2 definition questions decided.
+corrected, the two Phase 2 definition questions decided, uplift built, and a
+defect in bounce detection found by feeding it a reconstruction and fixed.
 
 ---
 
@@ -43,13 +44,14 @@ uplift, bounce detection, rally segmentation.
 | detection | Built in Phase 1, runs end to end |
 | calibration | **Built.** Homography, camera pose, 55 tests |
 | uplift | **Built 2026-08-12.** Upstream's model, our windowing, 41 tests |
-| bounce detection | **Built** against 3D input, 23 tests. Now fed a reconstruction for the first time, and one open item came out of it |
+| bounce detection | **Built** against 3D input, 31 tests. Fed a reconstruction for the first time on 2026-08-12, which found and fixed a defect in how it locates a contact |
 | rally segmentation | **Next.** Nothing else needs building before it |
 
 Bounce detection was built before uplift because its input contract is fixed by
 physics and its tests are synthetic, so nothing about it waits on uplift. It had
-never seen a reconstructed trajectory, and closing that gap is what found the
-open item recorded in the uplift section below.
+never seen a reconstructed trajectory, and closing that gap found a defect in
+how it located a contact, fixed the same day and recorded in the uplift section
+below.
 
 **Phase 1 exit condition, from spec section 13:** *`python fetch.py` rebuilds the
 corpus; a job runs end to end and writes rows.*
@@ -123,15 +125,16 @@ turning every RLS assertion vacuous.
 
 ## Tests
 
-**351 collected. 351 passed, 0 failed, 0 skipped** against the scratch project
+**359 collected. 359 passed, 0 failed, 0 skipped** against the scratch project
 on 2026-08-12, with `TEST_DATABASE_URL` and `TTHQ_ANN_DIR` both set. It was 212
-at the Phase 1 close and 310 earlier the same day; the 41 added since are
-uplift, split between pure index and metre arithmetic that runs anywhere and a
-`needs_hub` group that skips without the torch.hub cache.
+at the Phase 1 close and 310 earlier the same day; the 49 added since are 41
+for uplift, split between pure index and metre arithmetic that runs anywhere
+and a `needs_hub` group that skips without the torch.hub cache, and 8 for the
+bounce contact fix.
 
 **With no database and no annotation archive, 236 passed, 74 skipped, 0
 failed.** Measured on 2026-08-12 by clearing `TEST_DATABASE_URL` and
-`TTHQ_ANN_DIR`, and **not re-measured since the 41 uplift tests were added**, so
+`TTHQ_ANN_DIR`, and **not re-measured since the 49 tests added after it**, so
 it describes a 310 test suite and is carried here as the last measurement rather
 than as the current figure. Torch is still importable in that run, so it is not the CI
 figure: it is the closest thing measurable on this machine without building a
@@ -140,7 +143,7 @@ second venv. The Phase 1 CI shaped figure of 148 passed and 64 skipped came from
 next CI run is what will replace it. Skips say why rather than vanishing.
 
 **Calibration and bounce detection need neither.** Both are pure geometry
-against synthetic fixtures, so the 78 tests covering them run everywhere.
+against synthetic fixtures, so the 86 tests covering them run everywhere.
 
 The 53 database tests ran against real Postgres for the first time on
 2026-08-11. They found seven defects, listed below. Before that date they had
@@ -728,7 +731,7 @@ none should be quoted until it is measured.**
 
 ## Phase 2a: bounce detection, 2026-08-12
 
-`src/api/services/bounce.py`, 23 tests in `tests/test_bounce.py` against
+`src/api/services/bounce.py`, 31 tests in `tests/test_bounce.py` against
 synthetic parabolas with exact contact times. Spec section 12 test 6.
 
 **Built against a 3D trajectory, not image space, which follows the spec's own
@@ -744,6 +747,11 @@ reverses and loses magnitude. The two free fall branches are therefore fitted
 separately and the contact is where they meet. Fitting one parabola through the
 minimum rounds the corner off and is measurably late; the test asserts the two
 branch fit is at least three times closer.
+
+**"Where they meet" was what this section claimed and not what the code did.
+Found and fixed 2026-08-12**, when uplift first fed it a reconstruction. See the
+uplift section below for the measurement and the correction to the first
+diagnosis.
 
 Recovered on clean synthetic input: contact time to under 4 ms, position to
 under 1 cm, restitution to 0.05.
@@ -936,38 +944,71 @@ moves the accurate region is the contact, and position in the window is the
 variable already shown not to matter. Removed rather than kept and disabled.
 `uplift_span` still takes `anchors`, which is what made the measurement possible.
 
-### Bounce detection on a reconstruction, and one open item
+### Bounce detection on a reconstruction, and the defect it found
 
 Bounce detection had only ever seen exact parabolas. Fed the model's
 reconstruction of trajectories whose contacts are known exactly, over 4 poses
 and 3 fixtures:
 
-**10 of 16 contacts recovered within 3 frames. Wilson 95 percent interval 0.386
-to 0.815.** This is a number about synthetic trajectories and an exact camera.
-There is no `eval_runs` row behind it and it is not a claim about footage.
+**Before the fix below: 10 of 16 contacts recovered within 3 frames, Wilson
+0.386 to 0.815. After it: 16 of 16, Wilson 0.806 to 1.000.** These are numbers
+about synthetic trajectories and an exact camera. There is no `eval_runs` row
+behind either and neither is a claim about footage.
 
-Where a contact was recovered, it was recovered well: **frame offset median 0.11,
-range -0.04 to 0.24**, and **placement median 2.3 cm, range 0.8 to 7.2 cm**,
-n=10. Against 91 cm placement thirds that is what Phase 2a needs.
+**All 6 misses were one mechanism.** Every one still had a descend then ascend
+turn, so the trajectory shape survived. `bounce._refine` located a contact by
+asking when each fitted free fall branch crossed an **absolute** height of
+`BALL_RADIUS` = 0.02 m and declined when a branch never reached it.
 
-**All 6 misses are one mechanism, not several.** Every one of them still had a
-descend then ascend turn in the reconstruction, so the trajectory shape
-survived. `bounce._refine` locates a contact by asking when each fitted free
-fall branch crosses an **absolute** height of `BALL_RADIUS` = 0.02 m, and
-declines when a branch never reaches it. **The reconstruction's lowest height at
-a contact ranged 0.0218 to 0.0659 m across all 16 contacts**, so it sits above
-the surface every time and a shallow bounce is refused even though the vertical
-velocity plainly reversed. On exact input the same detector finds every one.
+### The fix, and the correction to the first diagnosis
 
-**Open, and deliberately not fixed in this session.** The candidate fix is that
-`bounce.py`'s own docstring says the contact is "where the two branches meet",
-while the code computes where each branch crosses a fixed height and averages
-the two. Those agree when absolute height is trustworthy and diverge when it is
-not, and intersecting the branches with each other is invariant to the constant
-height offset that was measured. That is a behaviour change to a module with 23
-passing tests, it is outside the uplift scope this session was given, and
-`contact_height` must not simply be enlarged until the number improves. Raised
-rather than done, per the last section of `CLAUDE.md`.
+The contact is now where the two branches **intersect each other**, which is
+what `bounce.py`'s own description of a corner always said and what its code did
+not do. That change alone recovers all 16.
+
+**The first diagnosis was half wrong and the correction matters.** It was
+recorded that the old crossing failed because a reconstruction's heights sit a
+few centimetres high. Measured directly against the pre-fix module: a clean
+parabola lifted by 5 cm was still found, at every launch height tried, because a
+descending branch extrapolated forward keeps falling and reaches any height
+below it. What actually defeated the old code was **distorted branch curvature**,
+which a reconstruction produces and a clean fixture does not. A constant offset
+was never the trigger.
+
+**The second half of the fix is a new check rather than a replacement.** The old
+crossing was also described as refusing a trajectory that never touched the
+table. It did not: handed an arc turning around 0.5 m up, the pre-fix code
+reported a contact, at a plausible time, with a restitution of 0.943. Nothing
+asked whether a contact happened near the table. `CONTACT_TOLERANCE_M` now does,
+at **one ball diameter, 40 mm**, chosen as a physical bound and not by trying
+values against the recovery rate.
+
+**That guard has a cost the old code did not have**, and it is the opposite
+direction: a trajectory biased more than 40 mm above the surface now loses its
+contacts entirely. Measured headroom is finite. The branches met between 0.0022
+and 0.0442 m across the 16 contacts, so the tightest cleared the bound by
+**15.8 mm**. Note that this is not the same quantity as the lowest sample, which
+ran 0.0218 to 0.0659 m: the branches meet at the corner **about 17 mm below the
+lowest sample**, which is why the shallowest cases pass a bound their sampled
+minima would not. Misreading those two as the same quantity is what produced an
+incorrect prediction that the guard would decline the shallowest contact.
+`Bounce.contact_height_m` is now reported so this is watchable rather than a
+silent loss of recall.
+
+**Recovery quality, n=16.** Frame offset median 0.14, range 0.01 to 0.49.
+Placement median 2.8 cm, range 0.8 to 11.5 cm. That range is not uniform and the
+split is the point: the 12 contacts that the old code already found sit at
+median 1.9 cm, range 0.8 to 4.1, and the 4 shallow "flat drive" contacts the fix
+recovers sit at median 8.5 cm, range 7.0 to 11.5. **The newly recovered contacts
+are the least accurate ones**, which is expected, since a shallow bounce gives
+both branches the least curvature to fit. Against 91 cm placement thirds all of
+them are still well inside one cell.
+
+31 tests in `tests/test_bounce.py`, up from 23. The 23 that existed pass
+unchanged, which is the evidence that behaviour on exact input did not move. The
+new refusal is checked by mutation: the pre-fix module reports a contact for the
+arc turning around 0.5 m up, and widening only `contact_tolerance_m` brings it
+back, so the guard is what rejects rather than the fit failing elsewhere.
 
 ### The ordering conflict, and how it is resolved
 

@@ -18,7 +18,12 @@ import numpy as np
 import pytest
 
 from src.api.services import calibration as cal
-from src.api.services.bounce import GRAVITY, Bounce, find_bounces
+from src.api.services.bounce import (
+    CONTACT_TOLERANCE_M,
+    GRAVITY,
+    Bounce,
+    find_bounces,
+)
 
 
 # ------------------------------------------------------------- generator
@@ -344,3 +349,144 @@ def test_the_bracket_guard_is_what_declines_it():
                           if abs(b.time_s - truth[1]["time_s"]) < 0.05]
     assert not near(strict)
     assert near(relaxed), "relaxing only the guard must bring the contact back"
+
+
+# ------------------------------------- where the branches meet, and the guard
+#
+# Added 2026-08-12, when uplift fed this module a reconstruction for the first
+# time and 6 of 16 real contacts were refused. A contact had been located by
+# asking when each fitted branch crossed an **absolute** height, which fails
+# when a distorted fit turns around above that height. The contact is now where
+# the two branches cross each other, which is what this module's description of
+# a corner always meant.
+#
+# `CONTACT_TOLERANCE_M` is a genuinely new check rather than a replacement for
+# the crossing. Measured on the same day: the old code, handed an arc turning
+# around half a metre above the table, reported a contact with a restitution of
+# 0.943. Nothing here asked whether a contact happened near the table.
+
+def test_a_height_offset_inside_the_tolerance_keeps_the_contact():
+    """Uplift's reconstructed heights sit above the true surface, so this is the
+    shape of input that matters in practice.
+
+    **This does not discriminate against the pre-fix code and is not claimed
+    to.** Measured on 2026-08-12: the old absolute height crossing tolerated a
+    5 cm offset on a clean parabola without noticing, because a descending
+    branch extrapolated forward reaches any height below it. What defeated the
+    old code was distorted branch curvature, which a clean fixture does not
+    reproduce and a real reconstruction does; that case is covered against real
+    reconstructions in `test_uplift.py` and `scripts/repro_uplift.py`. What this
+    pins is that the offset is carried through to `contact_height_m` rather than
+    being absorbed.
+    """
+    frames, positions, truth = trajectory(contacts=2)
+    lifted = positions.copy()
+    lifted[:, 2] += 0.03
+
+    found = find_bounces(frames, lifted, fps=50.0)
+    assert len(found) == len(truth), "a lifted trajectory must keep its contacts"
+    for bounce, expected in zip(found, truth):
+        assert bounce.frame == pytest.approx(expected["frame"], abs=1.0)
+        assert bounce.x_m == pytest.approx(expected["x_m"], abs=0.05)
+        assert bounce.contact_height_m == pytest.approx(cal.BALL_RADIUS + 0.03,
+                                                        abs=0.01)
+
+
+def test_a_height_offset_beyond_the_tolerance_loses_the_contact():
+    """The cost of the guard, pinned so it cannot be forgotten.
+
+    This is a **regression against the pre-fix behaviour** and it is deliberate.
+    The old code found both contacts here; the guard now refuses them, because
+    it cannot tell a real contact under a large height bias from a turn that
+    never touched the table. Measured headroom against uplift is 15.8 mm on the
+    tightest of 16 contacts, so this bound is not academic. If a future
+    reconstruction drifts further, this is the test that should be revisited
+    with a measurement, and `contact_height_m` is what to measure.
+    """
+    frames, positions, truth = trajectory(contacts=2)
+    far_off = positions.copy()
+    far_off[:, 2] += CONTACT_TOLERANCE_M + 0.01
+
+    assert find_bounces(frames, far_off, fps=50.0) == []
+    recovered = find_bounces(frames, far_off, fps=50.0,
+                             contact_tolerance_m=CONTACT_TOLERANCE_M + 0.05)
+    assert len(recovered) == len(truth), "only the tolerance stands in the way"
+
+
+def test_a_turn_far_above_the_table_is_not_a_contact():
+    """The job the removed height crossing was silently also doing.
+
+    Reconstruction error away from a contact is large enough to put spurious
+    minima in the height, and nothing else in this module would reject a
+    "contact" half a metre above the table.
+    """
+    frames, positions, _ = trajectory(contacts=1)
+    high_above = positions.copy()
+    high_above[:, 2] += 0.5
+    assert find_bounces(frames, high_above, fps=50.0) == []
+
+
+def test_the_height_guard_is_what_refuses_it():
+    """Name the mechanism, so the refusal above cannot come from something else.
+
+    Same trajectory, same fits, only the tolerance changes. If widening it
+    recovers the contact then the guard is what rejected it, rather than the
+    branch fit failing or no candidate being found at all.
+    """
+    frames, positions, _ = trajectory(contacts=1)
+    high_above = positions.copy()
+    high_above[:, 2] += 0.5
+
+    assert find_bounces(frames, high_above, fps=50.0) == []
+    admitted = find_bounces(frames, high_above, fps=50.0, contact_tolerance_m=1.0)
+    assert len(admitted) == 1
+    assert admitted[0].contact_height_m == pytest.approx(cal.BALL_RADIUS + 0.5,
+                                                         abs=0.02)
+
+
+def test_the_contact_height_is_the_ball_radius_on_exact_input():
+    """It is reported because it is a free diagnostic on a trajectory's vertical
+    bias, needing no ground truth. On exact input it says nothing, which is the
+    point: any departure is the trajectory's and not the detector's."""
+    frames, positions, truth = trajectory(contacts=3)
+    found = find_bounces(frames, positions, fps=50.0)
+    assert len(found) == len(truth)
+    for bounce in found:
+        assert bounce.contact_height_m == pytest.approx(cal.BALL_RADIUS, abs=0.005)
+
+
+def test_branches_with_the_same_curvature_still_meet():
+    """Both branches are free fall, so their quadratic terms cancel and the
+    difference is a straight line. That is the physical case rather than a
+    degenerate one, so it is solved rather than refused."""
+    from src.api.services.bounce import _branch_intersection
+
+    curvature = -GRAVITY / 2
+    down = np.array([curvature, -1.0, 0.5])
+    up = np.array([curvature, 1.0, 0.5])
+
+    solutions = _branch_intersection(down, up)
+    assert len(solutions) == 1
+    assert solutions[0] == pytest.approx(0.0)
+
+
+def test_branches_that_never_meet_produce_no_contact():
+    from src.api.services.bounce import _branch_intersection
+
+    curvature = -GRAVITY / 2
+    down = np.array([curvature, 0.0, 0.5])
+    up = np.array([curvature, 0.0, 0.9])       # parallel, offset, never equal
+    assert _branch_intersection(down, up) == []
+
+
+def test_a_crossing_outside_the_fitted_samples_is_not_a_corner():
+    """Two branches always meet somewhere. A meeting point outside the samples
+    that produced them is extrapolation rather than the corner between them, and
+    a ball rolling at constant height is the case that produces one."""
+    frames = np.arange(40)
+    positions = np.column_stack([
+        frames / 50.0 * 2.0,
+        np.zeros(len(frames)),
+        np.full(len(frames), cal.BALL_RADIUS),
+    ])
+    assert find_bounces(frames, positions, fps=50.0) == []

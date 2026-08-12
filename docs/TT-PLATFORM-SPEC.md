@@ -967,3 +967,58 @@ Time box: August window at daily intensity, hard checkpoint at semester start.
       was declined deliberately. Recorded with its cost in `PROJECT-STATE.md`.
       The RLS guarantees hold against a browser session but not against the
       transcript
+- [x] **Build uplift or borrow it. Decided 2026-08-12: borrow, on a
+      measurement.** A gravity constrained 3D parabola is six unknowns and two
+      equations per sample, so it was implemented rather than argued about,
+      `src/eval/synthetic.py::fit_gravity_parabola`. It recovers a synthetic arc
+      exactly from exact pixels and then collapses: 164 cm mean error at 0.5 px
+      of detection noise, 517 at 1 px, 803 at 2 px, against the borrowed model
+      holding near 30 cm throughout. One camera carries depth only in the
+      departure from a straight line that gravity produces, which over a short
+      arc is a fraction of a pixel, so the system is ill conditioned and no care
+      in the solve fixes it. The fit is kept as a fixture check, because being
+      exact on exact pixels proves the camera, the frame conversion and the
+      trajectory agree before any learned model is involved. Asserted as a test
+      so a change in conditioning surfaces rather than passing quietly
+- [x] **Where a trajectory goes before rallies exist. Decided 2026-08-12: uplift
+      does not write rows.** `trajectories.rally_id` is `not null` and references
+      `rallies`, while rally segmentation is step 5 of Phase 2a and uplift is
+      step 3, so no trajectory row can legally exist yet. `uplift_span` is a pure
+      function returning a `Trajectory` in memory and persistence belongs to the
+      job handler, which cannot run until a rally exists. No column was made
+      nullable and no whole video rally was fabricated to satisfy the foreign
+      key, which would have put a row that is not a rally into the table rally
+      segmentation is later measured against. Upstream supports this reading
+      rather than merely tolerating it: `TableTennisPipeline.predict` documents
+      its input as "exactly one shot of a table tennis rally", so the unit the
+      model was trained on sits inside a rally and the `not null` reads as
+      correct
+- [x] **`bounce._refine` tested an absolute contact height that a reconstruction
+      cannot meet. Fixed 2026-08-12**, and the first diagnosis of it was half
+      wrong. Uplifted synthetic trajectories recovered 10 of 16 contacts, Wilson
+      0.386 to 0.815, with **all 6 misses one mechanism**: `_refine` asked when
+      each fitted free fall branch crossed an absolute height of `BALL_RADIUS`
+      and declined when a branch never reached it. The contact is now where the
+      two branches **intersect each other**, which is what `bounce.py` always
+      claimed a corner meant. **16 of 16, Wilson 0.806 to 1.000.**
+
+      The correction, recorded because it changes what the defect was. It was
+      first written down that a reconstruction's heights sitting a few
+      centimetres high is what defeated the crossing. Measured against the
+      pre-fix module directly: a clean parabola lifted by 5 cm was still found
+      at every launch height tried, because a descending branch extrapolated
+      forward keeps falling and reaches any height below it. The trigger was
+      **distorted branch curvature**, which a reconstruction produces and a
+      clean fixture does not.
+
+      `CONTACT_TOLERANCE_M` is a **new** check and not a replacement for the
+      crossing. The crossing was described as also refusing a trajectory that
+      never touched, and it did not: handed an arc turning around 0.5 m above
+      the table, the pre-fix code reported a contact with a restitution of
+      0.943. One ball diameter, 40 mm, chosen as a physical bound and not by
+      trying values against a recovery rate that was already known. Its cost
+      runs the other way from the old behaviour and is recorded: a trajectory
+      biased more than 40 mm high now loses its contacts, where the old code
+      found them. Measured headroom is 15.8 mm on the tightest of 16 contacts,
+      and `Bounce.contact_height_m` is reported so that margin is watchable.
+      31 tests, up from 23, with the refusal checked by mutation
