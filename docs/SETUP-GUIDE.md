@@ -220,6 +220,15 @@ supabase db push
 | `0000_local_auth_shim.sql` | **Skip this against Supabase.** It fakes `auth.users`, `auth.uid()` and the three roles so the same migrations apply to a bare local Postgres. Running it against Supabase would replace a real identity function with one that trusts an unsigned session variable |
 | `0001_init.sql` | The full schema: subjects, media, frame sets, jobs and the claim loop, pipeline output, measurement tables, and the seeded `claim_gates` |
 | `0002_rls.sql` | Row level security and the grants it depends on |
+| `0003_compute_percentiles.sql` | `compute_n`, `compute_p50_ms`, `compute_p95_ms` and `compute_max_ms` on `jobs`, with the five constraints that keep a distribution from being written without its denominator. **Not optional:** `runner.finish()` writes these columns on every job and raises `UndefinedColumn` without them |
+| `0004_coordinate_frame_comments.sql` | Column comments stating the table centred coordinate frame. Metadata only |
+| `0005_detection_confidence_comments.sql` | Column comments on `detections.visible` and `detections.confidence`, recording that the detector's own visibility flag is true for every input. Metadata only |
+
+**Apply them by name and never by globbing the directory.** A glob picks up
+`0000_local_auth_shim.sql`, which must never reach Supabase.
+`backend/tests/test_migrations.py` pins the list as an exact tuple, so adding a
+migration means editing that assertion, which is the moment anyone would notice
+`0000` appearing.
 
 3. Confirm it applied:
 
@@ -433,7 +442,7 @@ cd /tmp && git clone <your-repo> verify && cd verify
 - [ ] `.gitignore` committed before any data touched the tree
 - [ ] No `.env` in `git log --all --full-history -- '*.env'`
 - [ ] Both `.env.example` files present
-- [ ] `0001_init.sql` and `0002_rls.sql` applied; tables visible in Supabase
+- [ ] `0001` through `0005` applied, `0000` not; tables visible in Supabase
 - [ ] `pytest -q` runs (zero tests is fine at this point; the command must work)
 - [ ] API starts, worker starts, frontend starts
 - [ ] Step 0 gate passed and its results written into `docs/PHASE0-RESULTS.md`

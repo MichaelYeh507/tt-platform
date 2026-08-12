@@ -329,6 +329,21 @@ the playing area, that distractors recur at fixed locations, and that 28 of 43
 failures are isolated frames. Those motivate building a filter at all. They do
 not supply its numbers.
 
+**Resolved in Phase 2a, 2026-08-12, the way this section said it had to be.**
+The filter was built from the calibration rather than from the band. The
+geometric half is `calibration.is_plausible_ball`, a ray through a box of
+regulation table dimensions plus a fixed margin, and the temporal half is the
+two speed bounds in `api/services/rally.py`, both derived from the maximum speed
+of a table tennis ball. **No constant in either came from the 743 evaluation
+frames**, and 330 to 715 appears nowhere in the code.
+
+It has now been measured on footage that has never been scored, the whole of
+three head clips: the geometric half keeps 87.5 to 95.8 percent of frames inside
+annotated rallies and 40.7 to 80.8 percent of frames outside one, and all four
+vetoes together keep 72.3 to 74.6 percent against 10.8 to 48.9 percent. Numbers
+and denominators are in `PROJECT-STATE.md`. That is the figure this file said
+should not be quoted until it existed.
+
 **Test that will hold this.** When the filter lands, its threshold arrives from a
 named source that is not this document, and the source is recorded in the
 `eval_runs` row alongside the result. A threshold with no recorded provenance is

@@ -1,6 +1,7 @@
 # Project Spec: Table Tennis Broadcast Analysis Platform
 
-Status: in progress. Phases 0, 0.5 and 1 closed as of 2026-08-11. Phase 2 next.
+Status: in progress. Phases 0, 0.5, 1 and 2a closed as of 2026-08-12. Phase 3,
+the labeling tool, is next; 2b follows it.
 See `PROJECT-STATE.md` for current state; this document is intent.
 Owner: Michael Yeh
 Created: 2026-08-10
@@ -688,6 +689,18 @@ a property of one model on one split. A variant that suppressed low confidence
 detections would score a **higher** PCK while detecting **less**, because it
 would shrink its own denominator.
 
+**Correction, 2026-08-12: the coincidence is not a property of the split, it is
+unconditional.** Upstream's extractor sets the visibility flag to invisible
+below its threshold and then overwrites it with visible at the end of the same
+loop body, on every path, so **the flag is 1 for every input** and the
+denominator is always the whole split. See `docs/PROJECT-STATE.md` and migration
+`0005`. The reasoning above survives the correction and the remedy is unchanged:
+`eligible_n` still has to travel with `denominator`, because the hazard it
+guards against is a model that filters its own denominator, and the only thing
+that changed is that today's detector cannot do so even when it looks like it
+might. A future variant, or an upstream fix to that overwrite, restores the
+hazard exactly as described.
+
 So **PCK is not comparable across model variants unless both counts travel with
 it.** `eval_runs.denominator` holds the divisor that produced the estimate and
 `eval_runs.eligible_n` holds the fixed set size, with a check constraint that
@@ -1022,3 +1035,62 @@ Time box: August window at daily intensity, hard checkpoint at semester start.
       found them. Measured headroom is 15.8 mm on the tightest of 16 contacts,
       and `Bounce.contact_height_m` is reported so that margin is watchable.
       31 tests, up from 23, with the refusal checked by mutation
+- [x] **How rally segmentation decides a frame is in play. Decided 2026-08-12:
+      four physical vetoes and never a confidence.** The question was opened by
+      measuring the detector on 15,017 frames of the three head clips before
+      anything was designed, and the measurement closed it: the peak heatmap
+      activation is at least 0.5 on 1762 of 1762 frames inside an annotated
+      rally and on 13,193 of 13,255 outside one, so no threshold on it separates
+      play from a crowd shot. A frame is in play only if its ray passes through
+      the volume around the table, it did not move further than a ball can since
+      the previous frame, it has not averaged more than a ball's speed over a
+      fifth of a second, and it went somewhere over that window. Each is a veto
+      and none is weighted against another, because a weighted combination would
+      be a composite index with no ground truth, which hard rule 2 forbids.
+      Retention inside a rally is 72.3 to 74.6 percent on all three clips and
+      what it removes outside one is 10.8 to 48.9 percent, which is a property
+      of the footage rather than of the rule
+- [x] **The ball detector's visibility flag carries no information. Found
+      2026-08-12.** `extract_position_torch_gaussian` writes
+      `KEYPOINT_INVISIBLE` below its 0.1 threshold and then overwrites the field
+      with `KEYPOINT_VISIBLE` at the end of the same loop body, on every path, so
+      an all zero heatmap comes back flagged visible. `detections.visible` was
+      being filled from it and section 11's denominator discussion assumed it
+      could filter; both are corrected in place and migration `0005` states it in
+      the schema. The peak activation now goes to `detections.confidence`, raw,
+      unbounded above 1, and used by nothing. A test pins the upstream behaviour
+      so a fix there surfaces as a failure rather than as a column silently
+      changing meaning
+- [ ] **Replays are rallies, and there is no shot change signal.** Rally
+      segmentation flags slow motion replays as play, correctly in the sense
+      that a replay is a rally, and wrongly for every purpose this project has.
+      3 of 15 spans on video 10's head fall inside annotated `Begin SloMo`
+      regions. Speed was measured as a discriminator and does not separate them,
+      5.12 m/s live against 4.14 in replay with almost complete overlap, because
+      a replay is both slowed and zoomed and the two cancel in pixels. Net
+      crossings were measured too and separate nothing. The signal has to come
+      from the camera, which means table keypoint detection, which is not built.
+      **This bears on Phase 2b:** the 9.3x saving assumes detection runs only
+      inside rally spans and that replays are outside them
+- [ ] **`MIN_SPAN_FRAMES` is 10 and an argument from physics puts it near 20.**
+      Ten frames is the flight time between the two bounces of a serve; a serve
+      from strike to the receiver's side is closer to twenty, and every
+      annotated rally in the corpus except one 6 frame artefact is at least 29.
+      Raising it would remove the five short spans on video 10 that land on
+      nothing. It has not been raised, because the reason it came up is that
+      those spans were seen, and a parameter changed after seeing what it
+      removes is fitted to this footage whatever the argument for it sounds
+      like. Phase 4 has frozen labels and can decide it
+- [ ] **Uplift's heights on broadcast footage are far worse than on synthetic
+      trajectories, and `CONTACT_TOLERANCE_M` is where that shows up.** The
+      entry above records the guard's cost as measured headroom of 15.8 mm on
+      synthetic contacts. On real footage the cost is now paid: 3 of 14
+      annotated bounces recovered across three rallies, at 0, -1 and 0 frames
+      with no false positives, and the 11 misses have reconstructed heights from
+      -0.722 to +0.630 m, four of them near floor level. The detections are
+      sound, 0.8 to 0.9 px from TTHQ's annotated ball centres. **The guard is
+      not to be widened**: it is a physical bound and widening it to improve a
+      count is the exact move this project exists to avoid. What is open is
+      whether uplift can be made accurate enough on broadcast footage for
+      bounce placement to carry a number, and that is the largest question going
+      into Phase 4

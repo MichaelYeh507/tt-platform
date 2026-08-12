@@ -33,8 +33,8 @@ file previously recorded as unmeasured.
 | 0.5 reproduction | Closed. PCK reproduced, preprocessing at 1.71x, failure modes characterised |
 | 1 foundation | **Closed 2026-08-11.** Both exit conditions met, below |
 | 2a pipeline on one clip | **Closed 2026-08-12.** The exit condition is met on video 10: rallies, trajectories and bounces, as rows, below |
-| 3 labeling tool | Not started |
-| 2b pipeline at volume | Not started. Deliberately after Phase 3, for the 9.3x saving |
+| 3 labeling tool | **Next.** Not started |
+| 2b pipeline at volume | Not started. Deliberately after Phase 3, for the 9.3x saving, which the replay finding below now qualifies |
 
 **Phase 2 was split on 2026-08-12**, into proving the pipeline on one clip and
 running it at volume once boundaries are labeled. Rallies are 10.7 percent of
@@ -46,8 +46,8 @@ not a reorder.
 connection now survives the pooler closing it, and `compute_s` is a distribution
 rather than a sum. Both are recorded below.
 
-**Where 2a stands.** Spec section 13 orders the pipeline detection, calibration,
-uplift, bounce detection, rally segmentation.
+**What 2a built, in the order spec section 13 asks for**: detection,
+calibration, uplift, bounce detection, rally segmentation.
 
 | Step | State |
 |---|---|
