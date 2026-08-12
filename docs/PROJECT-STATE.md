@@ -21,7 +21,7 @@ corrected, and the two Phase 2 definition questions decided.
 | 0 unblock | Closed |
 | 0.5 reproduction | Closed. PCK reproduced, preprocessing at 1.71x, failure modes characterised |
 | 1 foundation | **Closed 2026-08-11.** Both exit conditions met, below |
-| 2a pipeline on one clip | **In progress.** Both blockers cleared. Calibration and bounce detection built, uplift next |
+| 2a pipeline on one clip | **In progress.** Both blockers cleared. Calibration, bounce detection and uplift built, rally segmentation next |
 | 3 labeling tool | Not started |
 | 2b pipeline at volume | Not started. Deliberately after Phase 3, for the 9.3x saving |
 
@@ -42,13 +42,14 @@ uplift, bounce detection, rally segmentation.
 |---|---|
 | detection | Built in Phase 1, runs end to end |
 | calibration | **Built.** Homography, camera pose, 55 tests |
-| uplift | **Next.** Nothing else needs building before it |
-| bounce detection | **Built** against 3D input, 23 tests. Untested on a real trajectory because uplift is what produces one |
-| rally segmentation | Not started |
+| uplift | **Built 2026-08-12.** Upstream's model, our windowing, 41 tests |
+| bounce detection | **Built** against 3D input, 23 tests. Now fed a reconstruction for the first time, and one open item came out of it |
+| rally segmentation | **Next.** Nothing else needs building before it |
 
 Bounce detection was built before uplift because its input contract is fixed by
-physics and its tests are synthetic, so nothing about it waits on uplift. It has
-never seen a real trajectory, and that is the gap uplift closes.
+physics and its tests are synthetic, so nothing about it waits on uplift. It had
+never seen a reconstructed trajectory, and closing that gap is what found the
+open item recorded in the uplift section below.
 
 **Phase 1 exit condition, from spec section 13:** *`python fetch.py` rebuilds the
 corpus; a job runs end to end and writes rows.*
@@ -122,14 +123,17 @@ turning every RLS assertion vacuous.
 
 ## Tests
 
-**310 collected. 310 passed, 0 failed, 0 skipped** against the scratch project
+**351 collected. 351 passed, 0 failed, 0 skipped** against the scratch project
 on 2026-08-12, with `TEST_DATABASE_URL` and `TTHQ_ANN_DIR` both set. It was 212
-at the Phase 1 close; the 98 added since are the worker resilience tests, the
-compute distribution tests, calibration and bounce detection.
+at the Phase 1 close and 310 earlier the same day; the 41 added since are
+uplift, split between pure index and metre arithmetic that runs anywhere and a
+`needs_hub` group that skips without the torch.hub cache.
 
 **With no database and no annotation archive, 236 passed, 74 skipped, 0
 failed.** Measured on 2026-08-12 by clearing `TEST_DATABASE_URL` and
-`TTHQ_ANN_DIR`. Torch is still importable in that run, so it is not the CI
+`TTHQ_ANN_DIR`, and **not re-measured since the 41 uplift tests were added**, so
+it describes a 310 test suite and is carried here as the last measurement rather
+than as the current figure. Torch is still importable in that run, so it is not the CI
 figure: it is the closest thing measurable on this machine without building a
 second venv. The Phase 1 CI shaped figure of 148 passed and 64 skipped came from
 `requirements-ci.txt` in a fresh venv and has not been re-measured since; the
@@ -770,6 +774,229 @@ comments on `bounces.x_m`, `bounces.y_m`, `bounces.side`,
 `trajectories.points`, `calibrations.homography` and `calibrations.keypoints`,
 which is additive metadata and needs no schema change. Applied to both projects
 and read back from `pg_attribute`.
+
+---
+
+## Phase 2a: uplift, 2026-08-12
+
+`src/engines/uplifter.py` for the borrowed model, `src/api/services/uplift.py`
+for the windowing, `src/eval/synthetic.py` for the fixtures, 41 tests in
+`tests/test_uplift.py`, measurements in `scripts/repro_uplift.py`.
+
+**The model is upstream's and was not rebuilt.** The repository is named for
+this component and `torch.hub` exposes it, so building one first would repeat
+the mistake Phase 0.5 exists to avoid. `full_pipeline()` is not the entry point
+used: it constructs four detectors, two of which exist only to feed the two
+detector trajectory filter that is still an open question below, and it runs
+table detection that the TTHQ ground truth keypoints make unnecessary. The
+uplift model is loaded alone, which leaves the undecided question undecided.
+
+### Contamination: the uplift model has never seen TTHQ
+
+Read from `uplifting/train.py` line 63 and the dataset classes rather than
+assumed. The released checkpoints train on the synthetic MuJoCo corpus,
+`uplifting/data.py::TableTennisDataset`, which is the only training set.
+`RealInferenceDataset` asserts `mode in ('val', 'test')` and `TT3DDataset` reads
+an evaluation directory, so both real datasets are evaluation only.
+
+**Hard rule 5 therefore does not tighten, and it does not loosen either.** The
+clean corpus is still videos 01, 03 and 10, for the unchanged reason that the
+**ball detector** trained on every other annotated video. Uplift consumes those
+detections, so it inherits the exclusion whatever its own training set was.
+
+### Their published number cannot be reproduced here, and that is stated rather than worked around
+
+`repro_balldetection.py` reproduces a published PCK because the TTHQ test split
+is on this machine. The uplift equivalent is not available: upstream evaluates
+on TT3D and TTST, `paths.py` ships `data_path` as the literal string
+`<your_data_directory>`, and both dataset classes read from it. So no figure
+from their paper is repeated in this project's documents as though it had been
+checked here.
+
+What replaced it is a synthetic measurement, and the trade is explicit. It is
+stronger in that a generated trajectory has exact 3D ground truth where TTHQ has
+none at all, since TTHQ annotates the ball in the image and never in space. It
+is weaker in that clean free fall through an exact pinhole camera is not
+broadcast footage, and **the gap between the two is unmeasured and must not be
+assumed small.**
+
+### The 0.76 m frame question, settled by measurement
+
+The model emits the **floor** frame, the one `uplifting/helper.py::table_points`
+is written in, where the playing surface is the plane z = 0.76. The same
+prediction scored against the same trajectory written both ways: **29.8 cm mean
+against floor frame truth, 97.9 cm against surface frame truth**, n=30. The
+difference is the table height. `engines/uplifter.to_surface_frame` subtracts it
+and a test fails by about 0.76 m if it stops.
+
+### Accuracy is not uniform, and it tracks the contact
+
+The finding the design rests on. Pooled over 5 poses and 3 fixtures, scored
+against exact ground truth, distance measured in frames to the nearest true
+contact:
+
+| Frames from contact | n | mean cm | p50 cm | p95 cm | max cm |
+|---|---|---|---|---|---|
+| 0 to 2 | 80 | **2.7** | 2.3 | 5.6 | 8.1 |
+| 3 to 6 | 120 | 5.2 | 3.9 | 15.0 | 27.2 |
+| 7 to 12 | 185 | 15.2 | 10.2 | 45.0 | 85.8 |
+| 13 or more | 125 | **41.1** | 39.6 | 75.6 | 101.9 |
+
+**It is the contact and not the position in the window.** The same trajectory
+sampled so the contact falls at index 20.7, 10.7 and 2.7 of a 30 frame window
+gives 2.3, 2.4 and 3.4 cm within four frames of the contact, while the first
+four frames of the same three windows give 93.4, 24.7 and 3.2 cm. The accurate
+region moves with the contact.
+
+That is what one would expect rather than a defect. One camera does not measure
+depth. What pins it is the ball touching a plane whose position is known from
+the table; away from a contact the depth comes only from the curvature gravity
+puts into the track, which over a few frames is a fraction of a pixel.
+
+**Two consequences.** Bounce placement is asked exactly at a contact and is the
+accurate case, which is the good news for Phase 2a. A ball speed averaged over
+an arc or an apex height is asked where the reconstruction is weakest, and no
+such number should be reported without its own measurement.
+
+### Borrow or build, decided by measuring both
+
+A gravity constrained 3D parabola is six unknowns and every sample gives two
+equations, so three samples determine an arc and it is one linear least squares
+solve. It was implemented, `src/eval/synthetic.py::fit_gravity_parabola`, and
+measured on the same fixture as the model, on the ascending branch after a
+contact where one parabola is the whole truth, which is the case most
+favourable to it.
+
+| Detection noise | physics fit, mean cm | uplift model, mean cm |
+|---|---|---|
+| 0 px | **0.0000** | 29.8 |
+| 0.5 px | 164.3 | 29.9 |
+| 1.0 px | 516.6 | 30.3 |
+| 2.0 px | 803.3 | 30.6 |
+
+20 draws per noisy level, 1 at zero because it is deterministic.
+
+**The fit is exact on exact pixels and unusable on realistic ones.** Exactness
+at zero noise is a tautology, since the fixture is a gravity parabola and so is
+the fitted model, and it is kept for what it does prove: the camera, the frame
+conversion and the fixture agree before any learned model is involved. The
+collapse is the real result and it is a property of one camera and a short arc
+rather than of the implementation. **This is the measured argument for borrowing
+the model**, and it is asserted as a test so that a change in conditioning shows
+up rather than passing quietly.
+
+### Reprojection is a weak proxy for 3D error
+
+The predicted 3D reprojected onto the pixels it was given, n=30 per pose:
+
+| Pose | reprojection mean px | p95 px | 3D mean cm |
+|---|---|---|---|
+| side, 10 m, 58 deg | 5.61 | 15.01 | 29.8 |
+| oblique, 12 m, 50 deg | 1.89 | 2.80 | 19.0 |
+| behind near end, 11 m, 40 deg | 2.16 | 6.12 | 20.9 |
+| high side, 14 m, 65 deg | 2.47 | 4.42 | 14.1 |
+| low and close, 6 m, 25 deg, outside training | 11.65 | 42.32 | 21.3 |
+
+The model is broadly consistent with its input, at 1.9 to 5.6 px against the
+2 px tolerance ball detection is evaluated at. **It does not rank the poses the
+way 3D error does**, so reprojection residual is not a usable stand in for
+accuracy on real footage, where it is the only check available. Recorded because
+the temptation to use it is obvious.
+
+### What upstream's own pipeline raises on
+
+`uplifting/model.py` line 540 accepts a padding mask that is either 0/1 or
+-1e9/0 and raises otherwise. A window in which every sample is valid makes the
+mask all ones, whose min and max are both 1, satisfying neither branch:
+
+    ValueError: wrong format for masks. Should be 0, 1 or -1e9, 0.
+
+This is reachable through upstream's documented path.
+`inference/utils.py::_uplifting_transform` builds `torch.ones` for the mask
+whenever a shot has 50 or more valid detections, so `TableTennisPipeline.predict`
+raises on any such shot. Our windows are therefore capped at **49**, and a test
+asserts upstream raises at 50 so that a future fix upstream shows up as a
+failing test rather than as a silently different code path.
+
+### Placing windows on the contacts was built, measured and removed
+
+If accuracy is best near a contact, put each contact at the centre of a window.
+A first pass found the contacts and a second re-windowed around them. Over a 200
+frame span, n=200 samples per pose:
+
+| Pose | near contact, pass 1 to 2 | whole span, pass 1 to 2 |
+|---|---|---|
+| side, 10 m, 58 deg | 2.6 to 2.9 cm | 62.8 to 62.5 cm |
+| oblique, 12 m, 50 deg | 1.9 to 2.4 cm | 59.5 to 59.5 cm |
+| behind near end, 11 m, 40 deg | 1.8 to 2.1 cm | 59.2 to 57.4 cm |
+
+Slightly worse near contacts at all three poses, for the cost of a second full
+inference pass. The measurement that motivated it says why in hindsight: what
+moves the accurate region is the contact, and position in the window is the
+variable already shown not to matter. Removed rather than kept and disabled.
+`uplift_span` still takes `anchors`, which is what made the measurement possible.
+
+### Bounce detection on a reconstruction, and one open item
+
+Bounce detection had only ever seen exact parabolas. Fed the model's
+reconstruction of trajectories whose contacts are known exactly, over 4 poses
+and 3 fixtures:
+
+**10 of 16 contacts recovered within 3 frames. Wilson 95 percent interval 0.386
+to 0.815.** This is a number about synthetic trajectories and an exact camera.
+There is no `eval_runs` row behind it and it is not a claim about footage.
+
+Where a contact was recovered, it was recovered well: **frame offset median 0.11,
+range -0.04 to 0.24**, and **placement median 2.3 cm, range 0.8 to 7.2 cm**,
+n=10. Against 91 cm placement thirds that is what Phase 2a needs.
+
+**All 6 misses are one mechanism, not several.** Every one of them still had a
+descend then ascend turn in the reconstruction, so the trajectory shape
+survived. `bounce._refine` locates a contact by asking when each fitted free
+fall branch crosses an **absolute** height of `BALL_RADIUS` = 0.02 m, and
+declines when a branch never reaches it. **The reconstruction's lowest height at
+a contact ranged 0.0218 to 0.0659 m across all 16 contacts**, so it sits above
+the surface every time and a shallow bounce is refused even though the vertical
+velocity plainly reversed. On exact input the same detector finds every one.
+
+**Open, and deliberately not fixed in this session.** The candidate fix is that
+`bounce.py`'s own docstring says the contact is "where the two branches meet",
+while the code computes where each branch crosses a fixed height and averages
+the two. Those agree when absolute height is trustworthy and diverge when it is
+not, and intersecting the branches with each other is invariant to the constant
+height offset that was measured. That is a behaviour change to a module with 23
+passing tests, it is outside the uplift scope this session was given, and
+`contact_height` must not simply be enlarged until the number improves. Raised
+rather than done, per the last section of `CLAUDE.md`.
+
+### The ordering conflict, and how it is resolved
+
+`trajectories.rally_id` is `not null` and references `rallies`, while rally
+segmentation is step 5 of Phase 2a and uplift is step 3. No trajectory row can
+legally exist yet.
+
+**Resolved by uplift not writing rows.** `uplift_span` is a pure function
+returning a `Trajectory` in memory, persistence belongs to the job handler, and
+the handler cannot run until a rally exists. The schema is unchanged, no column
+was made nullable, and no whole video rally was fabricated to satisfy a foreign
+key, which would have put a row that is not a rally into the table rally
+segmentation is later measured against.
+
+The upstream contract supports this rather than merely tolerating it.
+`TableTennisPipeline.predict` documents its input as "exactly one shot of a
+table tennis rally" and the model's sequence length is 50, so the unit it was
+trained on is a shot inside a rally. A trajectory that is not inside a rally is
+not a thing the model has an opinion about, and `trajectories.rally_id` being
+`not null` reads as correct rather than as an obstacle.
+
+### Carried, not claimed
+
+The model also returns a spin vector and `trajectories.spin` exists to hold it.
+It is stored unmodified and **never reported as a rate, a score or a
+classification**, because nothing here has checked it against anything. It is
+not a banned metric under hard rule 2: the TTHQ event annotations carry
+`Topspin` and `Backspin` labels, so it is checkable in principle. It is a
+Phase 4 question and there is no number for it.
 
 ---
 
