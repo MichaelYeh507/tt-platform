@@ -13,6 +13,11 @@ checkpoints/
 *.pt
 *.pth
 outputs/
+# Raw uncompressed video. `*.mp4` does not cover it, and it is the largest thing
+# any script here produces: the frame identity harness generates gigabytes of it
+# as an intermediate. Hard rule 4 is about frames, whatever container they are in.
+*.raw
+*.yuv
 
 # python
 .venv/

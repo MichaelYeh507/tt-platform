@@ -27,6 +27,15 @@ from typing import Optional
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 MANIFEST_PATH = BACKEND_DIR / "corpus" / "manifest.json"
 
+# video_list.txt numbers its 20 entries 01 through 206. A key at or above this
+# is footage this project chose itself, for Phase 3 labeling, and TTHQ has no
+# relationship to it at all: no annotations, no split membership, and nothing
+# for `annotated` or `tthq_role` to describe. Keeping the two populations
+# separable matters because the manifest is the contamination guard's first
+# line, and "is this TTHQ" and "did the detector train on this" are different
+# questions that happen to coincide for every entry below 300.
+FIRST_PROJECT_KEY = 300
+
 
 @dataclass(frozen=True)
 class Entry:
@@ -54,6 +63,16 @@ class Entry:
     def video_number(self) -> int:
         """The integer the TTHQ loader uses for this entry."""
         return int(self.key)
+
+    @property
+    def from_video_list(self) -> bool:
+        """Whether this entry is one of TTHQ's, rather than this project's.
+
+        False means TTHQ never saw this footage, so `annotated`, `tthq_role`
+        and `in_tthq_split` describe an absent relationship rather than a
+        train/holdout decision.
+        """
+        return self.video_number < FIRST_PROJECT_KEY
 
     def head_name(self) -> str:
         return f"{self.key}_head.mp4"

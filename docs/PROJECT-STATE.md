@@ -13,6 +13,12 @@ Updated 2026-08-12: the 2.2x throughput gap resolved, the footage budget
 corrected, the two Phase 2 definition questions decided, uplift built, and a
 defect in bounce detection found by feeding it a reconstruction and fixed.
 
+Updated again 2026-08-12, later still: **Phase 3 started.** The API surface and
+the labeling tool exist where neither did before, browser frame identity was
+measured rather than assumed, a fourth clean source was added after the footage
+budget turned out not to reach 200 boundaries, and `fetch.py` was found to accept
+truncated downloads silently.
+
 Updated again 2026-08-12, later the same day: rally segmentation built and
 measured, **Phase 2a closed** with one clip producing rallies, 3D trajectories
 and bounces as rows through the real job queue, and two findings that were not
@@ -33,7 +39,7 @@ file previously recorded as unmeasured.
 | 0.5 reproduction | Closed. PCK reproduced, preprocessing at 1.71x, failure modes characterised |
 | 1 foundation | **Closed 2026-08-11.** Both exit conditions met, below |
 | 2a pipeline on one clip | **Closed 2026-08-12.** The exit condition is met on video 10: rallies, trajectories and bounces, as rows, below |
-| 3 labeling tool | **Next.** Not started |
+| 3 labeling tool | **Started 2026-08-12.** Tool built and the footage fetching; no label written yet, so the exit condition is open |
 | 2b pipeline at volume | Not started. Deliberately after Phase 3, for the 9.3x saving, which the replay finding below now qualifies |
 
 **Phase 2 was split on 2026-08-12**, into proving the pipeline on one clip and
@@ -1488,6 +1494,382 @@ open question going into Phase 4.
 
 ---
 
+## Phase 3: the labeling tool, started 2026-08-12
+
+The exit condition is 200 rally boundaries labeled at 150 or more an hour with
+the set frozen. **None of that is met yet.** No label has been written. What
+exists is the surface to write them on and the footage to write them about.
+
+Before this session `backend/src/api/routes/` was empty, `fastapi` and `uvicorn`
+were in neither requirements file, and `frontend/` held `.env.example` and a
+`.gitkeep`. The API and the frontend are both new.
+
+### What was built
+
+| Piece | Where |
+|---|---|
+| FastAPI app, labeling surface only | `src/api/app.py` |
+| Supabase token verification | `src/api/auth.py` |
+| Per request identity into Postgres | `src/api/db.py` |
+| Label set, label, freeze, progress routes | `src/api/routes/label_sets.py` |
+| Videos and media, with byte ranges | `src/api/routes/videos.py` |
+| The development frame guard | `src/api/services/labeling.py` |
+| The short keyframe interval copy | `src/api/services/media.py` |
+| Media tickets | `src/api/services/media_tickets.py` |
+| Keyboard driven labeling UI | `frontend/src/app/dashboard/label/` |
+
+**Nothing in `label_sets`, `labels`, `frame_sets` or the immutability triggers
+was rebuilt.** Those exist and are tested, and the routes are the way a browser
+reaches them. Where the schema refuses something the route reports the refusal
+rather than carrying a second copy of the rule: appending to a frozen set is a
+409 whose text comes from `labels_are_immutable_after_freeze` itself.
+
+**Authorisation is Postgres's, not the API's.** The app verifies the token, sets
+`request.jwt.claims` and drops to the `authenticated` role, and the policies in
+`0002_rls.sql` decide the rest. `DATABASE_URL` connects as `postgres`, which owns
+the tables and is therefore exempt from their policies, so the role switch is
+what makes RLS apply at all. **Checked by mutation**: removing the `set local
+role` and removing the claims GUC each break the isolation tests, and both pass
+restored, so the tests describe the mechanism rather than the route code.
+
+**Supabase signs access tokens asymmetrically here.** Read from the project's
+JWKS endpoint on 2026-08-12: one key, EC, ES256. So the API holds only a public
+key and cannot mint a token even if everything it knows leaks. The algorithm is
+pinned, which is what makes publishing that key safe: an HS256 token signed with
+the published public value verifies against a naive implementation, and it is
+constructed by hand in `tests/test_api_auth.py` and refused.
+
+### The development frame guard, enforced in the write path
+
+Rally segmentation's non physical thresholds were chosen on the head clips of
+videos 01, 03 and 10, so those frames are a development set and a label inside
+one would have Phase 4 report a rule on the data that produced it. The first
+labelable frames are 7,851, 871 and 6,301, which are what the clips decode to
+rather than what `head_seconds` implies.
+
+This is refused by the API rather than discouraged by the UI. A convention in a
+frontend is one refactor from lapsing, and a frozen set holding development
+frames looks exactly like a good one. A range fetch is exempt, because its own
+frame 0 is already past the section the head is the front of.
+
+### Browser frame identity, measured
+
+The measurement unit is a boundary offset in frames, so the frame a labeler sees
+has to be the frame the label is written against. Browsers seek to a timestamp,
+and the mapping to a frame index is a convention rather than a guarantee, so it
+was measured. `scripts/measure_frame_identity.py` encodes each frame's own index
+into the picture as a row of black and white blocks, seeks to it in Chromium,
+and reads it back from a canvas. Reading a number by eye or by OCR would add a
+second thing that can be wrong.
+
+120 backward single frame steps at each interval, which is what `J` costs:
+
+| Keyframe interval | frames exact | seek p50 | seek p95 | size vs source |
+|---|---|---|---|---|
+| 5 | 120/120 | 4.0 ms | 5.5 ms | |
+| 10 | 120/120 | 5.1 ms | 7.3 ms | 3.15x |
+| **25** | **120/120** | **8.3 ms** | **12.8 ms** | **1.90x** |
+| 50 | 120/120 | 15.1 ms | 21.9 ms | 1.48x |
+| 125 | 120/120 | 23.4 ms | 48.0 ms | 1.25x |
+| 250 | 120/120 | 53.0 ms | 76.0 ms | |
+
+**720 of 720 exact.** The keyframe interval does not affect frame identity at
+all; it buys seek speed and nothing else. A frame at 50 fps is 20 ms, so 25 is
+the largest interval whose p95 step still lands inside a frame time, and it is
+what the labeling copies use. The value was 10 before the measurement, reasoned
+from decode depth, and that was not wrong about seek cost so much as paying 66
+percent more disk for five milliseconds nobody can perceive.
+
+The offset was swept from 0.0 to 0.99 of a frame and every value landed on the
+right frame, because a frame occupies its whole presentation interval. The
+convention has a full frame of margin, and `frameToTime` uses the middle of it.
+
+Sizes are from a 60 second slice of video 03. The labeling copies differ from
+their sources in exactly one way, the keyframe interval: no scaling, no frame
+rate change, no trimming, because anything else changes what the labeler sees
+while deciding. `-fps_mode passthrough` and `-sc_threshold 0` carry that, and
+`prepare` deletes its own output if the frame count moved. All four sources
+re-encoded with counts unchanged: 30,001, 9,001, 15,001 and 30,001.
+
+### fetch.py accepted truncated downloads, and did so silently
+
+Found 2026-08-12 while fetching the new source. A 30 minute request came back
+with 3,019 frames of a requested 90,000. yt-dlp exited **0**.
+
+The cause is that `--download-sections` is remuxed by ffmpeg, which holds one
+HTTPS connection for the whole range and has no fragment retry. It lost the
+connection mid stream, logged `IO error: Error number -10054`, wrote what it had
+and exited cleanly. `--retries` and `--fragment-retries` govern yt-dlp's own
+downloader and do not reach it. Only `--verify`, which is opt in, would have
+caught it, and `--verify` is not what a corpus rebuild runs.
+
+Two other failures of the same shape: video 03 fetched 6,677 frames of 9,000 in
+an earlier run, and a retry of entry 301 produced 13,125 then a 403 then 29,911.
+
+`download` now checks the frame count against what was asked for, deletes
+anything short, and retries. Both failure modes are transient and both are
+retried by the same loop, but only the silent one is dangerous, because only the
+silent one produces footage that looks usable. **A partial file that reaches
+inference is the failure this script's own docstring already warned about**, from
+an earlier truncated video 01 that decoded to 5,158 frames instead of 8,251.
+
+The length of the range is what predicts failure. Ten minute requests have
+completed first time every time; the 30 minute one never completed. Entry 301's
+manifest cut was therefore set to ten minutes and `--range` fetches the rest in
+ten minute pieces.
+
+**That did not hold, and the mechanism was replaced.** Ten minute ranges failed
+too, once they were being fetched in quantity: five of six failed all three
+attempts, with truncations at 17,360 and 25,079 frames of a requested 30,000 and
+403s in between. Length correlates with failure but is not the variable to tune.
+
+The cause is structural. `--download-sections` hands the download to ffmpeg,
+which opens **one** HTTPS connection for the whole range and has no notion of a
+fragment to retry, so any reset loses everything after it. Without that flag
+yt-dlp uses its own fragmented downloader, where `--retries` and
+`--fragment-retries` already exist and already work.
+
+So `--whole` downloads a source once and `--range` cuts from the local copy with
+ffmpeg when one is present. The network is touched once per source instead of
+once per range, and the cutting happens where nothing can time out. The local cut
+re-encodes rather than stream copying, because a stream copy can only cut on a
+keyframe and would move the start of the range by up to a whole GOP, which is the
+same overshoot described below except that here it is avoidable.
+
+**Too few frames and too many are opposite problems, and the first check
+conflated them.** A range fetch of video 10 came back with **30,081 frames for a
+requested 30,000** and was refused as "short by -81". It was not short. A range
+with a nonzero start cannot begin mid GOP, so ffmpeg seeks to the keyframe at or
+before the requested time and the file starts about 1.6 seconds early. The
+tolerance is now asymmetric: one second of undershoot, which is truncation and is
+dangerous because a short file looks usable, against fifteen seconds of
+overshoot, which is a keyframe boundary and costs nothing. A cut starts at
+00:00:00 and has no keyframe to seek back to, so it is still held tightly in both
+directions.
+
+**That overshoot has a consequence for reproducibility, recorded rather than
+solved.** A range's frame 0 is wherever the keyframe fell rather than its nominal
+start time, so the frame count is the fetch's own answer and not a property of
+the request. Labels are written against those indices, so **a refetch landing on
+a different keyframe would shift every index and invalidate every label on that
+file.** The sidecar now records `actual_frames` so the drift is detectable
+instead of silent. Nothing prevents it, and the guard is a number to check rather
+than a mechanism.
+
+**An interrupted encode left a labeling copy the next run would trust.** Found
+2026-08-12 when an encode run was killed partway. `prepare` skipped any
+destination that existed, so a short file survived every subsequent run. It now
+compares the existing copy's frame count against its source and re-encodes on a
+disagreement, which keeps the common path a skip because preparing a corpus is
+tens of minutes of encoding. Same failure class as the truncated download and
+the same answer: presence is not completeness.
+
+**The fix then caught two real files, which is worth stating because the failure
+is worse than it first looked.** An mp4 writes its `moov` index last, so an
+encode killed partway leaves a file that is not merely short but **unplayable**,
+and `10_r1500-2100_label.mp4` and `301_r1200-1800_label.mp4` were both in that
+state on disk. Under the old skip-on-existence rule the labeling tool would have
+served two videos that no browser can open, on footage worth 60,033 labelable
+frames, and the only symptom would have been a video element that silently
+refused to load. Both were detected by the frame count check returning nothing
+readable, deleted and re-encoded.
+
+**`fetch.py --register` never set `videos.created_by`.** Found 2026-08-12 while
+reviewing the labeling path and before any footage was registered, so it cost
+nothing. `owns_video` in `0002_rls.sql` is `created_by = auth.uid()` and every
+policy on the pipeline tables reaches an owner through it, so a video row without
+one **is invisible to every signed in user**: the rows would have existed and the
+labeling tool would have shown an empty list, which reads as a broken fetch
+rather than as a missing column. `--owner` now sets it, defaulting to the only
+profile when there is exactly one, and the conflict path coalesces so a
+re-register cannot clear an owner and make footage disappear.
+
+### `fetch.py --range`, and why a range is a different video
+
+The manifest fixes one ffmpeg range per entry, so there was no way to fetch past
+it, and Phase 3 needs footage past the annotated sections.
+
+A range fetch produces **a different video rather than more of an existing one**.
+TTHQ frame indices are relative to the start of the manifest cut, so a clip
+beginning at 00:10:00 has its own frame 0 and its frame 100 is not video 01's
+frame 100. Recording it under the same `source_ref` would let two `labels` rows
+say the same thing and mean different frames, and a `frame_sets` digest could not
+tell them apart. So a range carries its own ref, `01@600-1182`, its own file, and
+a `.fetch.json` sidecar with the range it used, because the committed manifest is
+provenance and a fetch must not rewrite it.
+
+The token is plain seconds rather than a timecode, because the digest writes one
+`source_ref:frame_idx` line per frame and a colon inside a ref puts a second
+separator into a canonical form whose only job is to be unambiguous.
+
+A range does not inherit `frame_alignment_verified` from its entry. That claim
+was established against the annotations, the annotations describe the cut, and
+there is nothing past the section to check a range against.
+
+### The corpus, and the fourth source
+
+The recorded 2026-08-12 decision was that Phase 3 footage comes from longer cuts
+of sources 01, 03 and 10. Measuring the sources showed that does not reach 200
+boundaries with any margin. Durations read from YouTube metadata:
+
+| Entry | Whole source | Manifest section | Past the section | Head on disk | Clean, unfetched |
+|---|---|---|---|---|---|
+| 01 | 1182 s, 59,100 fr | 0 to 10 min, 30,000 | 29,100 | 7,851 | 51,249 |
+| 03 | 541 s, 16,230 fr | 0 to 5 min, 9,000 | 7,230 | 871 | 15,359 |
+| 10 | 2571 s, 128,550 fr | 0 to 5 min, 15,000 | 113,550 | 6,301 | 122,249 |
+
+Two of the three do not run far longer than their sections: video 01 is 19.7
+minutes total and 03 is 9.0. Only video 10 is a full match.
+
+**Exhausting all three yields 188,857 clean frames**, which against the 28 `Begin`
+events those sections hold is:
+
+- 1,929 frames per rally over the whole cut, giving **196 boundaries**
+- 1,563 frames per rally over the annotated extent, giving **242 boundaries**
+
+The 1,553 figure this file used previously is the second reading. It divides by
+the annotated extent while keeping every `Begin`, which drops each section's
+un-annotated tail from the denominator. The honest bracket is **196 to 242**, the
+target sits inside it, and reaching it would need every remaining frame of all
+three sources with nothing held back. Video 10 alone would be 64.7 percent of it.
+
+Both ends come from match openings, which include intros and warmup and are the
+weakest evidence available for mid match density. Video 01's section has 15,000
+consecutive frames with no annotated rally. Density past the sections is probably
+better and **there is nothing annotated there to measure it against**, so 196 is
+a floor computed from unfavourable evidence rather than an estimate.
+
+**Decided 2026-08-12: a fourth source was added.** Manifest entry `301`, Fan
+Zhendong vs Wang Chuqin, MS Final, WTT Chongqing 2024, `_TP_R2GL16Y`, 3436 s at
+1920x1080p50 in format 299, which is what entries 01 and 10 use.
+
+Hard rule 5 does not loosen. Phase 3's ground truth is the labeling, not TTHQ, so
+the only cleanliness requirement is that the ball detector never trained on the
+footage. `dataset.py` line 311 sets `val_test_vids = [1, 3, 10]`, so it trained
+on every other annotated TTHQ video, and a source that is not in TTHQ at all was
+never in that training set. That is the same argument that makes footage past a
+section clean.
+
+The check is exact rather than a judgement: a 3xx entry's `youtube_id` must not
+appear among the 20 ids `video_list.txt` names, all of which the manifest already
+carries. `tests/test_corpus.py` asserts it, and it caught two real collisions
+among search candidates on the day it was written.
+
+What it costs, recorded rather than absorbed: **entry 301 has no TTHQ
+annotations**, so nothing on it can be cross checked against their events the way
+every rally result so far has been. Its labels are checked by the labeler and by
+nothing else. That cost is smaller than it first looked, because the cross check
+caps at 24 events either way and all of them are in the three existing sources.
+
+Men's singles, which the clean TTHQ sources do not have: 01 is men's doubles, 03
+is mixed doubles, 10 is women's singles. The cut starts at 00:00:00 and includes
+the walk on, deliberately: dead footage is where rally segmentation's false
+positives live, so cutting it out would remove the evidence precision is measured
+on. Fan Zhendong and Wang Chuqin also appear in TTHQ entries 01 and 04, which is
+not contamination, because hard rule 5 is about footage and these frames were
+never in any training set.
+
+### What is on disk, and what it is worth
+
+Fetched 2026-08-12. The three whole source archives are 01 at 774 MiB, 10 at
+1.33 GiB and 301 at 1.86 GiB, and every range below was cut from one of them
+locally.
+
+**`10@1500-2100` had to be re-cut, and why is the last argument for local
+cutting.** It was the one range fetched sectioned, and it carried 33 frames of
+keyframe overshoot. Those frames sit before the requested start with timestamps
+the labeling re-encode could not carry: the copy came out at 30,001 frames
+against a source of 30,033, so `prepare` deleted it and refused, correctly, three
+times. Re-cutting from the local archive gave exactly 30,000 frames and the
+labeling copy matched first time. So a sectioned range is not merely less
+reliable to fetch; **its overshoot does not survive a re-encode**, which makes it
+unusable for a pipeline that checks frame counts at every step. That is a
+stronger reason to cut locally than the download failures were.
+
+| source_ref | Frames | First labelable | Labelable |
+|---|---|---|---|
+| 01 | 30,001 | 7,851 | 22,150 |
+| 01@600-end | 29,092 | 0 | 29,092 |
+| 03 | 9,001 | 871 | 8,130 |
+| 10 | 15,001 | 6,301 | 8,700 |
+| 10@300-900 | 30,000 | 0 | 30,000 |
+| 10@900-1500 | 30,000 | 0 | 30,000 |
+| 10@1500-2100 | 30,000 | 0 | 30,000 |
+| 301 | 30,001 | 0 | 30,001 |
+| 301@600-1200 | 30,000 | 0 | 30,000 |
+| 301@1200-1800 | 30,000 | 0 | 30,000 |
+| 301@1800-2400 | 30,000 | 0 | 30,000 |
+| **total** | | | **278,073** |
+
+At the whole cut density of 1,929 frames per rally that is **288 boundaries**,
+and at the annotated extent reading of 1,563 it is 356. Against a target of 200,
+the pessimistic reading now clears it by 44 percent where three sources alone
+bracketed at 196 to 242. **That margin is what the fourth source bought**, and it
+is the reason to prefer the pessimistic figure: neither number is a measurement
+of density past the annotated sections, which nothing has measured, and the
+labeling is what will produce the first one.
+
+The locally cut ranges are exact by construction, since ffmpeg re-encodes from a
+local file rather than seeking a stream, so every range now holds exactly the
+frames it asked for. Every range carries a sidecar with its `actual_frames`, and every labeling copy was verified to hold exactly its source's frame count: 11 of 11.
+
+### TTHQ can supply 24 boundaries, and they are worth having for a different reason
+
+58 `Begin` and `End` events exist in the three clean sections. **Only 24 sit past
+the head clips**; the other 34 are inside the development set.
+
+| Source | Head | Begin | End | Past the head | Where |
+|---|---|---|---|---|---|
+| 01 | 7,851 | 11 | 11 | 8 | frames 22,626 to 25,655 |
+| 03 | 871 | 10 | 10 | 10 | frames 931 to 6,692 |
+| 10 | 6,301 | 7 | 9 | 6 | frames 8,580 to 11,424 |
+
+24 against a seeded gate of 100 is not a substitute for labeling, by a factor of
+eight. What it is worth is an **agreement check on the human labeler** over
+frames where both exist. Nothing else in Phase 3 checks the labeler at all:
+throughput is self reported and the labels are their own ground truth, so a
+systematic misreading of the protocol would be invisible.
+`scripts/load_tthq_boundaries.py` loads them with `origin = 'external'` and a
+citation, frozen on load, and its dry run reproduces the 24 and 34 above through
+an independent code path.
+
+**A disagreement there is a question, not a defect.** TTHQ's annotator had their
+own definition of where a rally starts and it is not this project's protocol note.
+
+### Media is served by the API, and a `<video>` cannot send a header
+
+The bytes are not in the repository and the only process that knows where they
+are is the API, so it serves them, with byte ranges, because a browser seeks by
+asking for one and a server that always sends the whole file makes seeking cost
+the length of the video.
+
+A `<video>` element cannot attach an `Authorization` header to the requests it
+makes. The obvious workaround is to put the access token in the query string,
+and that is a bad trade: a URL reaches server logs, browser history and the
+`Referer` of anything the page later loads, while a Supabase access token is
+good for an hour across the whole API. So the API issues a **ticket** instead,
+opaque and random, naming one video, expiring in fifteen minutes, able to do
+nothing but fetch that video's bytes. The ownership question is answered when the
+ticket is issued, under the caller's own RLS; the media route then does no
+database work, because a seeking video makes many range requests a second.
+
+The ticket store is in memory and therefore per process, which is honest for one
+uvicorn process next to the labeler and would break behind more than one worker.
+Recorded in the module rather than discovered later.
+
+### Deviation from `src/db.py`: the API pools connections
+
+`src/db.py` says there is no pooling layer. That sentence is about the worker,
+which holds one connection across a `FOR UPDATE SKIP LOCKED` transaction. An API
+is the opposite shape, and connecting costs 212 to 362 ms against the session
+pooler, measured above, which would sit between a keystroke and a stored
+boundary. `no Celery, no Redis` in CLAUDE.md is about the queue rather than about
+libpq connections, so this is a new decision rather than a reversal. The pool
+runs a liveness check as a connection leaves it, because this project has already
+lost a job to the pooler reaping an idle socket.
+
+---
+
 ## Phase 2 sizing, measured 2026-08-11
 
 Read from the TTHQ event annotations directly. No inference was run to produce
@@ -1634,6 +2016,17 @@ longer than that. Nothing about the sources changes and no new contamination
 question opens; what is missing is a `fetch.py` mode that takes a range rather
 than the manifest's fixed one.
 
+**Two things in the paragraph above were superseded on 2026-08-12. See the
+Phase 3 section.** The `fetch.py --range` mode now exists. And "matches that run
+far longer than that" is false for two of the three: measured from the source
+metadata, video 01 is 19.7 minutes against a 10 minute section and video 03 is
+9.0 against 5. Only video 10 runs far longer. Exhausting all three yields 188,857
+frames, which brackets at 196 to 242 boundaries against a target of 200, so a
+fourth source was added rather than landing on the target with no margin.
+The 1,553 frames per rally used in the two paragraphs above is the optimistic end
+of that bracket; the whole cut reading is 1,929, and the Phase 3 section reports
+both rather than choosing.
+
 **Decided 2026-08-12: a boundary is one event, a start or an end.** Section 11
 asks for "median boundary offset in frames", computed per boundary point, and
 the gates are named `rally_boundary_recall` and `rally_boundary_precision`
@@ -1659,6 +2052,10 @@ new code. **What it cannot do is fetch past the section**, because the range
 comes from `manifest.json` and is fixed per entry, and that is what the
 remaining 116,000 frames need. A range argument that overrides the manifest, and
 records the range it used, is the whole change.
+
+**Built 2026-08-12 as `--range`**, and it turned out to be more than an argument:
+a range fetch is a different video with its own `source_ref`, because its frame 0
+is not the cut's frame 0. See the Phase 3 section.
 
 ---
 

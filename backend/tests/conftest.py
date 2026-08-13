@@ -27,6 +27,15 @@ still green on a laptop with no database, and the skips say why.
 Identity. Supabase's auth.uid() reads `request.jwt.claim.sub` before falling back
 to the JWT claims JSON, so setting that GUC is enough to act as a given user, on
 Supabase and against the local shim alike. No token is minted and none is needed.
+
+**The API tests are the exception, and they do mint one.** Phase 3 added a
+FastAPI surface that verifies a Supabase access token and then sets the identity
+the paragraph above describes. Skipping the verification and pushing a claims
+dict straight into the GUC would test the fixture rather than the code, so the
+token fixtures below generate a real EC keypair, sign real ES256 tokens with it,
+and point the app's verifier at the public half. The production project signs
+asymmetrically, read from its JWKS endpoint on 2026-08-12, so this is the same
+algorithm and the same code path with a different key.
 """
 
 from __future__ import annotations
@@ -434,3 +443,70 @@ def make_frozen_frame_set(connection, video_id, frames, name="fs"):
         )
         cur.execute("select freeze_frame_set(%s)", (frame_set_id,))
     return frame_set_id
+
+
+# --------------------------------------------------------------------------
+# Token fixtures for the API tests.
+#
+# The production project signs access tokens with ES256 and publishes only the
+# public half, so nothing here can be a shared secret. These generate a keypair
+# per session and hand the app a verifier holding the public key, which means
+# the tests exercise `TokenVerifier.verify` itself rather than a bypass.
+# --------------------------------------------------------------------------
+
+TEST_ISSUER = "https://test.invalid/auth/v1"
+
+
+@pytest.fixture(scope="session")
+def signing_key():
+    """A P-256 private key. ES256 is what the real project uses."""
+    ec = pytest.importorskip(
+        "cryptography.hazmat.primitives.asymmetric.ec",
+        reason="cryptography is needed to sign a test token",
+    )
+    return ec.generate_private_key(ec.SECP256R1())
+
+
+@pytest.fixture(scope="session")
+def token_factory(signing_key):
+    """Mint an access token. Every argument has a way to make it invalid."""
+    import datetime as _dt
+
+    import jwt as _jwt
+
+    def make(
+        subject,
+        role: str = "authenticated",
+        audience: str = "authenticated",
+        issuer: str = TEST_ISSUER,
+        expires_in_s: int = 3600,
+        algorithm: str = "ES256",
+        key=None,
+        drop: tuple[str, ...] = (),
+        **extra,
+    ) -> str:
+        now = _dt.datetime.now(_dt.timezone.utc)
+        claims = {
+            "sub": str(subject),
+            "role": role,
+            "aud": audience,
+            "iss": issuer,
+            "iat": int(now.timestamp()),
+            "exp": int((now + _dt.timedelta(seconds=expires_in_s)).timestamp()),
+            "email": f"{subject}@example.test",
+            **extra,
+        }
+        for field in drop:
+            claims.pop(field, None)
+        return _jwt.encode(claims, key or signing_key, algorithm=algorithm)
+
+    return make
+
+
+@pytest.fixture(scope="session")
+def verifier(signing_key):
+    """A verifier holding only the public half, as the real one does."""
+    from src.api.auth import TokenVerifier
+
+    public = signing_key.public_key()
+    return TokenVerifier(key_resolver=lambda _token: public, expected_issuer=TEST_ISSUER)

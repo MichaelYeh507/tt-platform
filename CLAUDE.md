@@ -111,6 +111,19 @@ backend/tests/               pytest
 frontend/src/app/dashboard/  routes per spec §9
 ```
 
+**Media never resolves to a source file directly.** A `source_ref` names footage
+and is not always a manifest key: a `--range` fetch produces `01@600-end`, a
+separate video whose frame 0 is not the cut's frame 0. Anything mapping footage
+to a path goes through `src/api/services/media.py`, and the labeling UI is served
+the short keyframe interval copy rather than the source, never the other way
+round.
+
+**The API sets the caller's identity and lets RLS decide.** It does not check
+ownership itself. `DATABASE_URL` connects as `postgres`, which owns the tables
+and is exempt from their policies, so `set local role authenticated` is what
+makes `0002_rls.sql` apply at all. Removing it does not fail loudly; it silently
+grants everything.
+
 ---
 
 ## Phase order, and what "done" means
@@ -123,7 +136,7 @@ Do not start a phase before the previous exit condition holds.
 | 0.5 reproduction | Not in the original plan. Published PCK reproduced on the recovered TTHQ test split | Closed |
 | 1 foundation | `python fetch.py` rebuilds corpus from empty dir; a job runs end to end and writes rows | Closed |
 | 2a pipeline on one clip | One clip produces rallies, bounces in table coordinates, 3D trajectories | **Closed 2026-08-12.** Video 10 produced 4 rallies, 4 trajectories and 3 bounces through the queue |
-| 3 labeling tool | 200 rally boundaries labeled at 150+/hr, set frozen | Not started |
+| 3 labeling tool | 200 rally boundaries labeled at 150+/hr, set frozen | **Started 2026-08-12.** Tool, API and footage ready; 278,073 labelable frames, worth 288 boundaries at the pessimistic density. No label written, so the exit condition is untouched |
 | 2b pipeline at volume | The same pipeline run across the labeled corpus | Not started |
 | 4 measurement | Three numbers exist in `eval_runs` with intervals | Not started |
 | 5 analytics + frontend | A stranger loads a match and sees gated analytics | Not started |

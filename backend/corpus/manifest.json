@@ -1,12 +1,18 @@
 {
-  "manifest_version": 1,
-  "generated_from": "video_list.txt of KieDani/UpliftingTableTennis, read from the torch.hub checkout",
+  "manifest_version": 2,
+  "generated_from": "video_list.txt of KieDani/UpliftingTableTennis, read from the torch.hub checkout, for every entry with a key below 300. Keys from 301 are this project's own and are named in labeling_corpus below.",
   "note": [
     "Provenance only. No media, no frames, no weights are committed, per hard rule 4.",
     "fetch.py rebuilds every entry below from an empty directory using these fields alone.",
     "",
     "cut.start and cut.end are the ffmpeg range video_list.txt applies after downloading.",
     "Entries with no cut are used whole.",
+    "",
+    "Keys 01 to 206 come from video_list.txt and are TTHQ. Keys from 301 do not, and are",
+    "footage this project chose for Phase 3 labeling. The distinction is load bearing:",
+    "annotated and tthq_role describe TTHQ's relationship to an entry, and for a 3xx entry",
+    "that relationship is none at all. See labeling_corpus below for why such an entry is",
+    "clean under hard rule 5.",
     "",
     "frame_alignment_verified says whether the frame indices produced by this fetch have",
     "been checked against the TTHQ annotations. It is true only for the three entries the",
@@ -23,6 +29,32 @@
     "source": "mediastore.rz.uni-augsburg.de, linked from KieDani/UpliftingTableTennis",
     "files_per_entry": ["{key}_cut_keypoints.csv", "{key}_cut_events.csv"],
     "not_committed": true
+  },
+  "labeling_corpus": {
+    "added": "2026-08-12",
+    "why": [
+      "Phase 3 labels 200 rally boundaries and its ground truth is the labeling, not TTHQ.",
+      "So the only cleanliness requirement is hard rule 5: the ball detector must never",
+      "have trained on the footage. balldetection/dataset.py line 311 sets",
+      "val_test_vids = [1, 3, 10], so the detector trained on every other annotated TTHQ",
+      "video. A source that is not in TTHQ at all was never in that training set, which is",
+      "the same argument that makes footage past an annotated section clean.",
+      "",
+      "Measured 2026-08-12: exhausting sources 01, 03 and 10 yields 188,857 clean frames,",
+      "which brackets at 196 to 242 boundaries against a target of 200, and video 10 alone",
+      "would be 65 percent of it. A fourth source is margin rather than a preference."
+    ],
+    "provenance_check": [
+      "A 3xx entry's youtube_id must not appear among the 20 ids keys 01 to 206 carry,",
+      "which are exactly the ids video_list.txt names. tests/test_corpus.py asserts it, so",
+      "an entry that collides with TTHQ cannot be added quietly. The check found two real",
+      "collisions among search candidates on the day it was written."
+    ],
+    "what_it_does_not_have": [
+      "No TTHQ annotations, so nothing on a 3xx entry can be cross checked against their",
+      "Begin, End or Bounce events the way every rally result so far has been. Its labels",
+      "are checked by the labeler and by nothing else."
+    ]
   },
   "entries": [
     {
@@ -369,6 +401,28 @@
       "in_tthq_split": "none",
       "tthq_role": "listed in video_list.txt but absent from both name lists in extract_tthq_data.py, and it ships no annotation files. It is not part of TTHQ.",
       "frame_alignment_verified": false
+    },
+    {
+      "key": "301",
+      "source_group": "World Table Tennis",
+      "title": "Fan Zhendong vs Wang Chuqin",
+      "event": "WTT Chongqing 2024, MS F",
+      "youtube_id": "_TP_R2GL16Y",
+      "url": "https://www.youtube.com/watch?v=_TP_R2GL16Y",
+      "format": "299",
+      "width": 1920, "height": 1080, "fps": 50,
+      "cut": {
+        "start": "00:00:00",
+        "end": "00:10:00"
+      },
+      "duration_s": 600,
+      "expected_frames": 30000,
+      "output": "301_cut.mp4",
+      "annotated": false,
+      "in_tthq_split": "none",
+      "tthq_role": "not part of TTHQ. Chosen by this project for Phase 3 labeling; see labeling_corpus above. The source runs to 3436 s, so --range reaches the 47 minutes past this cut, which is where most of this entry's footage is.",
+      "frame_alignment_verified": false,
+      "note": "The cut is ten minutes rather than the whole source because a longer single fetch does not complete. Measured 2026-08-12: a 30 minute request failed three times running, at 13,125 frames, then a 403 on the signed URL, then 29,911 frames, while entry 01's ten minute cut fetched first time. yt-dlp delegates a --download-sections fetch to ffmpeg, which holds one HTTPS connection for the whole range and has no fragment retry, so the failure rate rises with the length of the range rather than with anything about this video. Ten minutes is the size known to work here, and --range fetches the rest in further ten minute pieces. Men's singles, which the TTHQ clean sources do not have: 01 is men's doubles, 03 is mixed doubles, 10 is women's singles. Format 299 matches 01 and 10 exactly, so the footage is the same shape the pipeline already runs on. The cut starts at 00:00:00 and therefore includes the walk on and the intro. That is deliberate: dead footage is where rally segmentation's false positives live, so cutting it out would remove the evidence precision is measured on. Fan Zhendong and Wang Chuqin also appear in TTHQ entries 01 and 04, which is not contamination, because hard rule 5 is about footage and these frames were never in any training set. Recorded because a reader will notice the names."
     }
   ]
 }

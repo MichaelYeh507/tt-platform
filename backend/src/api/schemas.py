@@ -1,0 +1,172 @@
+"""Request and response shapes for the labeling surface.
+
+Two rules from CLAUDE.md shape most of what follows.
+
+Hard rule 1: no number without a denominator. Nothing here returns a rate. The
+progress figures the labeler sees are counts against a `claim_gates` threshold,
+which is a count and a target rather than an estimate of anything, and the
+response says so in its field names: `have` and `need`, never `percent`.
+
+Hard rule 6: the labeling UI does not render model predictions while a set is
+open. That is enforced by the API not having anywhere to put them. There is no
+field on any response below that could carry a detection, a rally span or a
+bounce, so a frontend cannot render one by accident and a future contributor
+cannot add one to the labeling view without adding it here first and having to
+argue for it.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Literal, Optional
+
+from pydantic import BaseModel, Field, field_validator
+
+# `label_sets.target` check constraint in 0001_init.sql.
+LabelTarget = Literal["rally_boundary", "bounce", "stroke_side", "ball_position"]
+
+# Hard rule 10: a boundary is one event, a start or an end, not a rally. A rally
+# contributes two. 200 boundaries is therefore about 100 rallies.
+BoundaryKind = Literal["start", "end"]
+
+
+class LabelSetCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    target: LabelTarget
+    protocol_note: str = Field(
+        min_length=1,
+        description=(
+            "What a labeler is deciding, written before labeling starts. Spec "
+            "section 8 records it at creation because a protocol written "
+            "afterwards is a description of what was done, not a rule that "
+            "constrained it."
+        ),
+    )
+
+
+class LabelSetOut(BaseModel):
+    id: str
+    name: str
+    target: LabelTarget
+    protocol_note: str
+    origin: str
+    source_ref: Optional[str]
+    frozen_at: Optional[datetime]
+    created_at: datetime
+
+    @property
+    def frozen(self) -> bool:
+        return self.frozen_at is not None
+
+
+class BoundaryPayload(BaseModel):
+    """The payload of a `rally_boundary` label."""
+
+    kind: BoundaryKind
+
+
+class LabelCreate(BaseModel):
+    video_id: str
+    frame_idx: int = Field(ge=0)
+    payload: dict
+    ambiguous: bool = Field(
+        default=False,
+        description=(
+            "Logged, never silently resolved. `labels.ambiguous` exists so a "
+            "labeler who cannot tell has somewhere to say so instead of "
+            "guessing, and so the guess does not later read as ground truth."
+        ),
+    )
+    note: Optional[str] = None
+
+    @field_validator("payload")
+    @classmethod
+    def _payload_is_not_empty(cls, value: dict) -> dict:
+        if not value:
+            raise ValueError("payload must say what was labeled")
+        return value
+
+
+class LabelOut(BaseModel):
+    id: str
+    label_set_id: str
+    video_id: str
+    frame_idx: Optional[int]
+    payload: dict
+    ambiguous: bool
+    note: Optional[str]
+    labeled_at: datetime
+
+
+class GateProgress(BaseModel):
+    """Distance to a `claim_gates` threshold.
+
+    A count and a target. Not a rate, and deliberately not a percentage: spec
+    section 9 renders a gated card as "47 of 150 labels needed", which is the
+    same shape and says what is missing rather than how far along it feels.
+    """
+
+    metric: str
+    have: int
+    need: int
+    rationale: str
+
+    @property
+    def met(self) -> bool:
+        return self.have >= self.need
+
+
+class LabelSetProgress(BaseModel):
+    label_set_id: str
+    target: LabelTarget
+    frozen: bool
+    total_labels: int
+    ambiguous_labels: int
+    by_video: dict[str, int]
+    # Only the gates this set's target can contribute to. A rally_boundary set
+    # says nothing about stroke_side_accuracy, and showing an unrelated gate at
+    # zero would read as a project that has not started rather than one that is
+    # measuring something else.
+    gates: list[GateProgress]
+
+
+class FreezeOut(BaseModel):
+    label_set_id: str
+    frozen_at: datetime
+    total_labels: int
+    message: str
+
+
+class MediaTicketOut(BaseModel):
+    """Permission for a `<video>` element to fetch one video's bytes.
+
+    A `<video>` cannot send an Authorization header, and putting the access
+    token in the query string would write an hour-long credential for the whole
+    API into logs, history and referrers. This is opaque, single purpose and
+    short lived instead. See `services/media_tickets.py`.
+    """
+
+    video_id: str
+    url: str
+    expires_in_s: int
+
+
+class VideoOut(BaseModel):
+    """A source the labeler can open.
+
+    `source_ref` rather than a filename, because a range fetch is its own video
+    with its own frame 0. See `fetch.py`.
+    """
+
+    id: str
+    source_ref: str
+    manifest_key: Optional[str]
+    fps: Optional[float]
+    width: Optional[int]
+    height: Optional[int]
+    frame_count: Optional[int]
+    in_tthq_split: Optional[str]
+    # Frames at or above this index are safe to label. See
+    # `labeling.development_frames`.
+    first_labelable_frame: int
+    development_reason: Optional[str]

@@ -339,6 +339,12 @@ what makes the latency claim reportable.
 ```bash
 cd backend
 python3 -m venv .venv && source .venv/bin/activate
+# On Windows the activate script is elsewhere and the line above silently does
+# nothing, leaving `python` pointing at the system interpreter. Every later
+# command then fails at its first import with `No module named 'psycopg'`,
+# which reads like a missing dependency rather than the wrong interpreter.
+#   PowerShell:  .\.venv\Scripts\Activate.ps1
+#   git bash:    source .venv/Scripts/activate
 
 # Torch first, from the CUDA index only. See the note below.
 pip install torch==2.6.0 torchvision==0.21.0 torchaudio==2.6.0 \

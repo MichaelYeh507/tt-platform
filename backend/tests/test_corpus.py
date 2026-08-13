@@ -29,7 +29,44 @@ MANIFEST = entries()
 
 
 def test_the_manifest_lists_every_video_list_entry():
-    assert len(MANIFEST) == 20
+    """20, and still 20 after this project added footage of its own.
+
+    The count is a tripwire: video_list.txt names exactly 20 sources and the
+    manifest is the only committed record of them, so a missing or invented TTHQ
+    entry has to fail here. Adding entry 301 on 2026-08-12 broke it, which is the
+    tripwire working. It is fixed by making the two populations separable rather
+    than by raising the number, because "21" would assert nothing about either.
+    """
+    from_list = {k for k, e in MANIFEST.items() if e.from_video_list}
+    assert len(from_list) == 20
+
+
+def test_project_entries_are_not_in_tthq():
+    """Hard rule 5, checked at the manifest for footage this project chose.
+
+    The detector trained on TTHQ, so a source that is not one of the 20 ids
+    video_list.txt names was never in its training set. This is the whole
+    cleanliness argument for a 3xx entry and it is an exact check rather than a
+    judgement. It caught two real collisions among search candidates on the day
+    it was written.
+    """
+    tthq_ids = {e.youtube_id for e in MANIFEST.values() if e.from_video_list}
+    ours = [e for e in MANIFEST.values() if not e.from_video_list]
+    assert ours, "no project entries; this test would otherwise pass vacuously"
+    for entry in ours:
+        assert entry.youtube_id not in tthq_ids, entry.key
+
+
+def test_project_entries_claim_no_tthq_relationship():
+    for entry in MANIFEST.values():
+        if entry.from_video_list:
+            continue
+        assert entry.annotated is False, entry.key
+        assert entry.in_tthq_split == "none", entry.key
+        # `holdout` would be the tempting value and it would be wrong: holdout
+        # is a statement about TTHQ's split, and TTHQ has no opinion about this
+        # footage at all.
+        assert entry.frame_alignment_verified is False, entry.key
 
 
 def test_keys_are_unique_and_match_their_entry():
