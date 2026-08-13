@@ -1075,6 +1075,22 @@ Time box: August window at daily intensity, hard checkpoint at semester start.
       from the camera, which means table keypoint detection, which is not built.
       **This bears on Phase 2b:** the 9.3x saving assumes detection runs only
       inside rally spans and that replays are outside them
+- [ ] **The Phase 4 match tolerance is not seeded.** Recall and precision need a
+      rule for when a produced boundary counts as matching a labeled one, and
+      `scripts/segment_clip.py` says so in terms: a recall "needs a matching
+      rule fixed in advance and a denominator that includes the boundaries
+      nothing matched, which is Phase 4's job". Hard rule 3's reasoning applies
+      to it exactly as it does to a `claim_gates` threshold: fix it before any
+      result is seen, or it becomes a dial that can be turned until recall looks
+      right. Raised 2026-08-13 alongside the rally start definition, because the
+      two interact, and deliberately left rather than settled in passing
+- [ ] **Replay marks exist but nothing consumes them yet.** Phase 3 labels a
+      replay span with `payload.replay = true`, excluded from the gate, so that
+      Phase 4 can report precision and precision excluding replays, both with
+      denominators. The harness that would do that is not written. Measured
+      2026-08-13: replays are 7.6 percent of annotated frames against 7.5
+      percent for rallies, so this is expected to be the largest single cause of
+      false positives
 - [ ] **`MIN_SPAN_FRAMES` is 10 and an argument from physics puts it near 20.**
       Ten frames is the flight time between the two bounces of a serve; a serve
       from strike to the receiver's side is closer to twenty, and every

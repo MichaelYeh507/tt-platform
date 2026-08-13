@@ -44,7 +44,12 @@ export interface Label {
   label_set_id: string;
   video_id: string;
   frame_idx: number | null;
-  payload: { kind?: BoundaryKind } & Record<string, unknown>;
+  payload: {
+    kind?: BoundaryKind;
+    replay?: boolean;
+    /** A service let: the ball was in play and the point is replayed. */
+    let?: boolean;
+  } & Record<string, unknown>;
   ambiguous: boolean;
   note: string | null;
   labeled_at: string;
@@ -78,6 +83,10 @@ export interface LabelSetProgress {
   frozen: boolean;
   total_labels: number;
   ambiguous_labels: number;
+  /** Boundaries of a replay, which cannot move a rally gate. */
+  replay_labels: number;
+  /** Everything that is not a replay. This is what `gates[].have` counts. */
+  rally_labels: number;
   by_video: Record<string, number>;
   gates: GateProgress[];
 }
@@ -172,6 +181,9 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+
+  deleteLabel: (id: string, labelId: string) =>
+    request<void>(`/label-sets/${id}/labels/${labelId}`, { method: "DELETE" }),
 
   progress: (id: string) =>
     request<LabelSetProgress>(`/label-sets/${id}/progress`),

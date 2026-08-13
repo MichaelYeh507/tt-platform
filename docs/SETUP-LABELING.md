@@ -118,19 +118,99 @@ No mouse in the hot path. Spec section 8.
 
 | Key | Does |
 |---|---|
-| `J` / `L` | back / forward one frame |
-| `shift` + `J`/`L` | ten frames |
-| `alt` + `J`/`L` | fifty frames |
-| `space` | play and pause |
+| `J` / `L` | shuttle back / forward. Tap again to go faster: 1x, 2x, 4x, 8x |
+| `space` | play and pause at 1x |
+| `esc` | stop |
+| `,` / `.` | step one frame back / forward |
+| `shift` + `,`/`.` | ten frames |
+| `left` / `right` | jump 5 seconds |
+| `shift` + arrow | jump 30 seconds |
+| `[` / `]` | jump to the previous / next mark |
 | `S` / `E` | choose start or end |
 | `K` | mark a boundary at the current frame |
 | `A` | flag the next mark ambiguous |
+| `R` | mark a replay span rather than a rally |
+| `N` | mark a service let |
+| `U` | undo the last mark |
 
 After a mark the tool flips start to end and back, because a start is almost
 always followed by an end.
 
+**The shuttle stops at 8x because the browser does.** Measured in Chromium on a
+1080p50 labeling copy, requested against effective: 1x gives 1.0, 2x gives 2.0,
+4x gives 4.0, 8x gives 7.3, and 16x gives only 8.1. Past 8x the number in the
+corner would be a claim about nothing. Crossing a source faster than that is what
+the arrow keys are for, because a seek costs the same whatever the distance.
+
+**Your own marks appear as ticks on the timeline** and `[` and `]` jump between
+them. They are your labels, not model output: hard rule 6 is about predictions
+anchoring you, and your own previous decision is what append-only labeling is
+for.
+
+**Where to mark.** Decided 2026-08-13 and fixed for the life of a set.
+
+**START is the racket contact that serves the ball into play**: the first frame
+in which the ball has left the bat. This matches TTHQ's own `Begin`, measured at
+a median of 7 frames before the first bounce.
+
+ITTF Law 2.5.1 puts the ball in play earlier, at the toss release, about 18
+frames sooner at 50 fps. That is deliberately not used, for two reasons. The
+segmenter fires at the toss, so labeling there would produce a Phase 4 boundary
+offset near zero and no reader could tell a calibrated segmenter from a
+definition chosen to look calibrated. And the strike is the crisper frame: at
+release the ball separates gradually, about 3 cm in the first frame, while at
+the strike it goes from stationary to 15 to 25 m/s between one frame and the
+next. See PROJECT-STATE.
+
+**END is the frame of the last contact the ball makes with a racket or with the
+table, whichever is later.** Into the net ends at the racket contact that sent it
+there. Hit long ends at that racket contact. A point won on the table ends at the
+final bounce. The ball reaching the floor afterwards is not part of the rally.
+
+**A service let is a rally.** The ball was in play, it is the main camera, the
+calibration is right, and the segmenter firing there is correct behaviour rather
+than a false positive, so leaving it unmarked would penalise it for being right.
+ITTF puts the ball in play until the rally is decided as a let or a point, so a
+let is a completed rally that scored nothing and the replayed point is a second
+rally. Mark both, pressing `N` on the let.
+
+A let still counts toward the 200 target, unlike a replay. The flag exists only
+so Phase 5 can keep a one second non-point out of a rally length distribution
+without losing the fact that it happened.
+
+Measured over TTHQ's 27 annotated spans: none has a `Netz` within 15 frames of
+its start and none lacks a receiver hit, so **TTHQ does not annotate lets as
+rallies**. This project does, for the reason above.
+
+**Mistakes can be removed while the set is open.** `U` undoes the last mark, and
+each mark in the list has a small cross. Spec section 8 says "append-only", and
+this reads that as immutable once frozen: the sentence that follows it is
+"Freezing a set makes it immutable", which would be redundant otherwise. A
+labeler who cannot remove a mis-keyed mark has to leave a boundary they know is
+wrong in the set, and it would reach Phase 4 as ground truth. **After freezing,
+nothing can be removed**, which is the protection that actually matters.
+
 **A boundary is one event.** A rally contributes two, so 200 boundaries is about
 100 rallies. Hard rule 10.
+
+**Replays are not rallies, and are marked as replays.** A slow motion replay is
+the same point again from a different camera. There is one calibration per video,
+fitted to the main camera, so a replay's bounce coordinates would be projected
+through the wrong homography entirely; it would also double count the point and
+put a slow motion duration into the rally length distribution.
+
+Press `R` and mark the replay's start and end anyway. A replay mark **never
+counts toward the 200 target** and cannot move a gate. It exists so Phase 4 can
+say which of the segmenter's false positives fell inside a replay, which matters
+because the segmenter has no shot change signal and cannot tell them apart:
+measured on video 10's head, 3 of the 15 spans it produced fall inside annotated
+replays, and speed was measured as a discriminator and does not separate them.
+
+Measured over the annotated footage, replays are **7.6 percent of frames against
+7.5 percent for rallies**: only about one rally in three is replayed, but slow
+motion means each replay fills as many frames as the point did. Without the
+marks, Phase 4 would report one precision figure with its largest single cause
+invisible.
 
 **Ambiguity is logged, never resolved.** If a boundary genuinely cannot be placed
 within a few frames, mark it and press `A` rather than guessing. A guess that

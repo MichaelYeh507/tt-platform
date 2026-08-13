@@ -31,6 +31,50 @@ file previously recorded as unmeasured.
 
 ---
 
+## Resume here
+
+Written 2026-08-13 as a handoff. Everything below this section is the record;
+this is what a new session needs to know before reading it.
+
+**The work in progress is Phase 3 labeling, and it is the only irreplaceable
+work in the project.** The tool, the API and the footage are all done. What is
+left is a human marking rally boundaries.
+
+| | |
+|---|---|
+| Labels so far | **11**, in one open internal set, `rally boundaries` |
+| Target | 200 boundaries, so about 100 rallies |
+| Footage ready | 278,073 labelable frames, 11 registered videos, all with a labeling copy |
+| Worth | 288 boundaries at the pessimistic density, 356 at the optimistic |
+| Tests | 630 passing, 0 failed, 0 skipped |
+| `eval_runs` rows | 0. Phase 4 has not begun and no rate exists anywhere |
+
+**To start labeling again**, from `docs/SETUP-LABELING.md`: activate
+`backend/.venv`, run `uvicorn src.api.app:app --port 8000` and `npm run dev` in
+`frontend/`, then open `http://localhost:3000/dashboard/label`. Do not create a
+second label set; append to the open one.
+
+**One thing to look at first.** The set has a `start` at frame 11249 of source
+01, the same frame as the preceding `end`. That is almost certainly a double tap
+of `K` after the toggle flipped, rather than a rally beginning on the frame the
+last one ended. `U` or the cross in the marks list removes it. It is left in
+place because it is the labeler's to judge, not this file's.
+
+**The protocol is fixed and must not drift.** It is recorded on the label set
+itself, which is what spec section 8 asks for, and summarised in
+`SETUP-LABELING.md` section 4. In brief: a start is the **racket contact** that
+serves the ball into play, matching TTHQ; an end is the last contact with a
+racket or the table; a **replay is not a rally** and is marked with `R` so it
+never reaches the gate; a **service let is a rally** and is marked with `N`,
+which does count; ambiguity is flagged with `A` rather than guessed.
+
+**Open decisions, both recorded below rather than settled.** The Phase 4 match
+tolerance is unseeded and must be fixed before any result is seen. And uplift's
+heights on real footage remain 5 to 72 cm out at annotated contacts, which is
+the largest open question going into Phase 4.
+
+---
+
 ## Phase status
 
 | Phase | State |
@@ -39,7 +83,7 @@ file previously recorded as unmeasured.
 | 0.5 reproduction | Closed. PCK reproduced, preprocessing at 1.71x, failure modes characterised |
 | 1 foundation | **Closed 2026-08-11.** Both exit conditions met, below |
 | 2a pipeline on one clip | **Closed 2026-08-12.** The exit condition is met on video 10: rallies, trajectories and bounces, as rows, below |
-| 3 labeling tool | **Started 2026-08-12.** Tool built and the footage fetching; no label written yet, so the exit condition is open |
+| 3 labeling tool | **In progress.** Tool, API and footage complete; labeling began 2026-08-13. 11 labels of a 200 boundary target, so the exit condition is open |
 | 2b pipeline at volume | Not started. Deliberately after Phase 3, for the 9.3x saving, which the replay finding below now qualifies |
 
 **Phase 2 was split on 2026-08-12**, into proving the pipeline on one clip and
@@ -150,10 +194,18 @@ turning every RLS assertion vacuous.
 
 ## Tests
 
-**412 collected. 412 passed, 0 failed, 0 skipped** against the scratch project
-on 2026-08-12, with `TEST_DATABASE_URL` and `TTHQ_ANN_DIR` both set and the
-torch.hub cache present. It was 212 at the Phase 1 close, 310 earlier the same
-day and 359 after uplift. The 53 added since are **36 for rally segmentation**,
+**630 collected. 630 passed, 0 failed, 0 skipped** against the scratch project
+on 2026-08-13, with `TEST_DATABASE_URL` and `TTHQ_ANN_DIR` both set and the
+torch.hub cache present. It was 212 at the Phase 1 close and **412 at the Phase
+2a close on 2026-08-12**. The 218 added by Phase 3 are, roughly: 62 for
+`fetch.py --range` and the corpus, 31 for token verification, 67 for the
+labeling routes against real Postgres with RLS applied, 24 for the development
+frame window, 22 for the labeling media copies, and 10 for media tickets.
+
+The paragraph below describes the 412 era and its arithmetic is kept as the
+record of that point rather than restated. **412 collected, 412 passed** against
+the scratch project on 2026-08-12. The 53 added since 359 were **36 for rally
+segmentation**,
 which need neither a database nor torch, **13 for the Phase 2a handlers**
 against real Postgres, **2 for what upstream's visibility flag actually is**,
 and 2 that appeared on their own: `test_migrations.py` parametrises two tests
@@ -1497,8 +1549,9 @@ open question going into Phase 4.
 ## Phase 3: the labeling tool, started 2026-08-12
 
 The exit condition is 200 rally boundaries labeled at 150 or more an hour with
-the set frozen. **None of that is met yet.** No label has been written. What
-exists is the surface to write them on and the footage to write them about.
+the set frozen. **None of that is met yet.** Labeling began 2026-08-13 and the
+set holds 11 labels: 4 complete rallies, 1 replay span, and one start with no
+end. What exists is the surface, the footage, and the beginning of the work.
 
 Before this session `backend/src/api/routes/` was empty, `fastapi` and `uvicorn`
 were in neither requirements file, and `frontend/` held `.env.example` and a
@@ -1583,6 +1636,20 @@ percent more disk for five milliseconds nobody can perceive.
 The offset was swept from 0.0 to 0.99 of a frame and every value landed on the
 right frame, because a frame occupies its whole presentation interval. The
 convention has a full frame of margin, and `frameToTime` uses the middle of it.
+
+**Two of those numbers do not survive contact with real footage, measured
+2026-08-13 when the labeling transport was rebuilt.** The sweep above ran at
+960x540 on a flat synthetic field. On a real 1080p50 labeling copy a backward
+seek is about **59 ms at p50**, not 8.3, and four times the pixels is most of the
+difference. And playback does not scale to the rates the sweep implied: measured
+in Chromium, requested against effective, 1x gives 1.0, 2x gives 2.0, 4x gives
+4.0, **8x gives 7.3 and 16x gives only 8.1**. So 16x decodes no faster than 8x.
+
+Neither changes the keyframe interval decision, because both apply equally at
+every interval and the choice was between intervals. What they change is the
+transport: 59 ms per seek is why requests have to be coalesced rather than
+queued, and 8x is why the shuttle stops there and coarse movement is a seek
+rather than a faster playback rate.
 
 Sizes are from a 60 second slice of video 03. The labeling copies differ from
 their sources in exactly one way, the keyframe interval: no scaling, no frame
@@ -1812,6 +1879,137 @@ labeling is what will produce the first one.
 The locally cut ranges are exact by construction, since ffmpeg re-encodes from a
 local file rather than seeking a stream, so every range now holds exactly the
 frames it asked for. Every range carries a sidecar with its `actual_frames`, and every labeling copy was verified to hold exactly its source's frame count: 11 of 11.
+
+### Where a rally starts, decided 2026-08-13 to match TTHQ
+
+**A start is the racket contact that serves the ball into play**, which is the
+first frame in which the ball has left the bat. This is TTHQ's own definition and
+that was measured rather than assumed: over their 28 annotated serves on videos
+01, 03 and 10, `Begin` sits a median of **7 frames before the first bounce**,
+range 2 to 11, and their spin label lands exactly 1 frame after `Begin` in all
+28. A legal toss must rise 16 cm, so the ball is airborne at least 0.36 s, which
+is 18 frames at 50 fps, and a serve strike reaches the server's own half in
+roughly 0.1 s. A toss release would put `Begin` about 23 frames before the first
+bounce; a strike about 5. Observed 7.
+
+**ITTF Law 2.5.1 puts the ball in play earlier and was the first choice.** The
+law says the ball is in play "from the last moment at which it is stationary on
+the palm of the free hand before being intentionally projected in service", which
+is the toss release. That was chosen first and then reversed, for two reasons
+that both outrank being right about the rulebook.
+
+**The segmenter fires at the toss.** This file measures its starts running early
+by a median of 17.5 frames against TTHQ's strike-based `Begin`, and that is the
+flight time of a legal toss. So labeling at the toss would produce a Phase 4
+median boundary offset near zero, and **no reader could distinguish a well
+calibrated segmenter from a definition chosen to make it look calibrated.**
+Labeling at the strike produces an offset near 17.5 that nobody can accuse this
+project of engineering. In the one project whose differentiation is that its
+numbers are trustworthy, that is worth more than the rulebook.
+
+**And the strike is the crisper frame**, which reverses an argument made for the
+toss earlier the same day. At release the ball leaves the palm from rest and
+moves about 3 cm in the first frame, roughly 8 px at broadcast scale, so "visibly
+separated" is a judgement across two or three frames. At the strike the ball goes
+from momentarily stationary at the top of the toss to 15 to 25 m/s between one
+frame and the next.
+
+**The 0.36 s of toss is not lost.** It is a measured constant, so Phase 5 can add
+it back if a coach facing rally duration should be rules correct.
+
+**An end is the frame of the last contact the ball makes with a racket or with
+the table, whichever is later.** A ball hit into the net ends at the racket
+contact that sent it there, a ball hit long ends at that racket contact, and a
+point won on the table ends at the final bounce. The ball reaching the floor
+afterwards is not part of the rally.
+
+**Open, and it belongs with this decision: the Phase 4 match tolerance is not
+seeded.** `scripts/segment_clip.py` says so in terms, that a recall "needs a
+matching rule fixed in advance and a denominator that includes the boundaries
+nothing matched, which is Phase 4's job". Hard rule 3's reasoning applies to it
+exactly as it does to a `claim_gates` threshold: it has to be fixed before any
+result is seen, or it becomes a dial that can be turned until recall looks right.
+It was raised alongside the start definition on 2026-08-13 and deliberately left
+for Phase 4 rather than decided in passing.
+
+### A service let is a rally, and a mistake can be removed before freezing
+
+Two protocol questions settled 2026-08-13 while labeling started.
+
+**A service let is a rally and is marked as one.** The ball was in play, it is
+the main camera, the calibration is right, and the segmenter firing there is
+correct behaviour rather than a false positive, so leaving it unmarked would
+penalise it for being right. ITTF puts the ball in play until the rally "is
+decided as a let or a point", so a let is a completed rally that scored nothing
+and the replayed point is a second rally. A let counts toward the gate, unlike a
+replay, and carries `payload.let = true` only so Phase 5 can keep a one second
+non-point out of a rally length distribution.
+
+**TTHQ does not do this, measured rather than assumed.** Across their 27 paired
+spans none lacks a receiver `Hit`, none has at most one `Bounce`, and none has a
+`Netz` within 15 frames of its start; the earliest `Netz` inside any span is 42
+frames in, which is a net clip mid rally. Their shortest span is 34 frames and
+has a hit and a bounce, so it is a short point rather than a let. With 27 spans
+and lets running perhaps 1 serve in 25 that is weak on its own, but they annotate
+`Netz` attentively, 8 times across these spans, so a let they considered a rally
+would have shown up.
+
+**A label can be removed while its set is open, and this is a deliberate reading
+of the spec rather than an oversight.** Spec section 8 says "Append-only.
+Freezing a set makes it immutable and is the precondition for running the harness
+against it." Those two sentences together say freezing is what makes a set
+immutable; if append-only already meant that, the second is redundant.
+
+The practical argument is the stronger one. A labeler who mis-keys a mark and
+cannot remove it must leave a boundary they know is wrong in the set, and it
+reaches Phase 4 as ground truth. A tool that cannot correct a typo does not
+produce more trustworthy labels; it produces labels with known errors and no way
+to say which. What append-only is really protecting against is labeling, then
+looking at model output, then editing to agree with it, and freezing prevents
+that. `labels_are_immutable_after_freeze` refuses the delete the moment a set is
+frozen, which is the same trigger that refuses an insert, so that protection is
+unchanged and is asserted by a test that re-reads the row afterwards.
+
+### Replays are marked, and deliberately cannot move a gate
+
+Decided 2026-08-13. A replay is not a rally and is never labeled as one, for a
+reason stronger than double counting: **there is one calibration per video**,
+13 keypoints from a single frame fitted to the main camera, so a replay shot from
+a different angle would have its bounce coordinates projected through the wrong
+homography entirely. It would also put a slow motion duration into the rally
+length distribution and break Phase 2b's assumption that replays sit outside
+rally spans.
+
+**But they are marked, with `payload.replay = true`**, and those marks are
+excluded from `gates[].have` so they cannot reach the 200 target. The reason is
+attribution. Rally segmentation has no shot change signal and fires inside
+replays: 3 of the 15 spans on video 10's head fall inside annotated replays, and
+speed was measured as a discriminator and does not separate them, median 5.12 m/s
+live against 4.14 m/s in replay with almost complete overlap.
+
+**Measured over the annotated cuts: replays are 7.6 percent of frames against 7.5
+percent for rallies**, 4,126 frames against 4,042. Only 10 of 27 rallies are
+replayed, 0.37 per rally, but slow motion means each replay fills as many frames
+as the point did. So replays are expected to be the largest single cause of false
+positives, and without the marks Phase 4 would report one precision figure with
+that cause invisible. With them it can report precision and precision excluding
+replays, both with denominators, which is a measurement rather than a caveat.
+
+`coalesce((payload->>'replay')::boolean, false)` is what does the counting, so a
+label written before the flag existed counts as a rally rather than falling into
+neither bucket and quietly stopping the gate.
+
+### The labeler cannot see TTHQ's boundaries, and that is deliberate
+
+`GET /label-sets` returns `origin = 'internal'` unless asked otherwise. The only
+external set is TTHQ's own boundaries on footage this project is also labeling,
+and a labeler who can open it sees where another annotator marked the same
+frames. The agreement check would then measure how well they copied.
+
+Hard rule 6 names model output rather than another human's labels, so the rule
+does not cover this case; the reason behind it does, unchanged. It is a default
+rather than a filter the caller passes, because a filter that has to be
+remembered is one that gets forgotten. Three tests.
 
 ### TTHQ can supply 24 boundaries, and they are worth having for a different reason
 

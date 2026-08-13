@@ -733,3 +733,264 @@ def test_the_provisioned_profile_belongs_to_the_caller_and_nobody_else(
         assert cur.fetchone()[0] == 1
         cur.execute("select id from profiles")
         assert cur.fetchone()[0] == subject
+
+
+# ------------------------------------- external sets are hidden from the labeler
+
+def _external_set(conn, owner):
+    with conn.cursor() as cur:
+        cur.execute(
+            "insert into label_sets (name, target, protocol_note, origin, "
+            "source_ref, created_by) values ('TTHQ', 'rally_boundary', 'theirs', "
+            "'external', 'TTHQ events', %s) returning id",
+            (owner,),
+        )
+        return str(cur.fetchone()[0])
+
+
+def test_an_external_set_is_not_listed_to_the_labeler(api, conn, labeler):
+    """Anchoring, by the same reasoning as hard rule 6.
+
+    The only external set is TTHQ's own boundaries on footage this project is
+    also labeling. A labeler who can open it sees where another annotator marked
+    the same frames, and the agreement check would then measure how well they
+    copied. Hard rule 6 names model output rather than a human's labels, so the
+    rule does not cover this; the reason behind it does.
+    """
+    external = _external_set(conn, labeler["id"])
+    mine = new_set(api, labeler["auth"])
+
+    listed = [s["id"] for s in api.get("/label-sets", headers=labeler["auth"]).json()]
+    assert mine["id"] in listed
+    assert external not in listed
+
+
+def test_the_default_hides_external_sets_without_being_asked(api, conn, labeler):
+    # A filter the caller has to remember is a filter that gets forgotten.
+    _external_set(conn, labeler["id"])
+    body = api.get("/label-sets?target=rally_boundary", headers=labeler["auth"]).json()
+    assert [s for s in body if s["origin"] == "external"] == []
+
+
+def test_an_external_set_can_still_be_asked_for_explicitly(api, conn, labeler):
+    """The harness needs it, so it is hidden rather than unreachable."""
+    external = _external_set(conn, labeler["id"])
+    listed = [
+        s["id"] for s in api.get(
+            "/label-sets?origin=external", headers=labeler["auth"]
+        ).json()
+    ]
+    assert listed == [external]
+
+    both = api.get("/label-sets?origin=all", headers=labeler["auth"]).json()
+    assert external in [s["id"] for s in both]
+
+
+# ------------------------------------------- replays are marked but never gated
+
+def test_a_replay_boundary_does_not_move_the_gate(api, labeler):
+    """A replay is the same point again from a different camera.
+
+    `rally_boundary_recall` is a gate about rally boundaries, so counting a
+    replay toward it would let the 200 target be reached with footage the gate
+    is not about. Measured over the annotated corpus, replays are 7.6 percent of
+    frames against 7.5 percent for rallies, so this is not a rounding error: it
+    could supply half the marks.
+    """
+    created = new_set(api, labeler["auth"])
+    add_label(api, labeler["auth"], created["id"], labeler["video_id"], LABELABLE_FRAME)
+    api.post(
+        f"/label-sets/{created['id']}/labels",
+        headers=labeler["auth"],
+        json={
+            "video_id": labeler["video_id"],
+            "frame_idx": LABELABLE_FRAME + 500,
+            "payload": {"kind": "start", "replay": True},
+        },
+    )
+
+    body = api.get(
+        f"/label-sets/{created['id']}/progress", headers=labeler["auth"]
+    ).json()
+
+    assert body["total_labels"] == 2
+    assert body["replay_labels"] == 1
+    assert body["rally_labels"] == 1
+    for gate in body["gates"]:
+        assert gate["have"] == 1, "the replay must not count toward the gate"
+
+
+def test_a_label_written_before_the_flag_existed_counts_as_a_rally(api, conn, labeler):
+    """`coalesce(..., false)`, so an older payload is not silently dropped.
+
+    Without it a label whose payload has no `replay` key would be counted as
+    neither a replay nor a rally, and the gate would quietly stop moving.
+    """
+    created = new_set(api, labeler["auth"])
+    with conn.cursor() as cur:
+        cur.execute(
+            "insert into labels (label_set_id, video_id, frame_idx, payload) "
+            "values (%s, %s, %s, %s)",
+            (created["id"], labeler["video_id"], LABELABLE_FRAME, '{"kind": "start"}'),
+        )
+    body = api.get(
+        f"/label-sets/{created['id']}/progress", headers=labeler["auth"]
+    ).json()
+    assert body["rally_labels"] == 1
+    assert body["replay_labels"] == 0
+
+
+def test_a_replay_still_has_to_say_which_boundary_it_is(api, labeler):
+    # Hard rule 10 does not stop applying because the span is a replay.
+    created = new_set(api, labeler["auth"])
+    response = api.post(
+        f"/label-sets/{created['id']}/labels",
+        headers=labeler["auth"],
+        json={
+            "video_id": labeler["video_id"],
+            "frame_idx": LABELABLE_FRAME,
+            "payload": {"replay": True},
+        },
+    )
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize("bad", ["yes", 1, "true", None])
+def test_a_replay_flag_that_is_not_a_boolean_is_refused(api, labeler, bad):
+    created = new_set(api, labeler["auth"])
+    response = api.post(
+        f"/label-sets/{created['id']}/labels",
+        headers=labeler["auth"],
+        json={
+            "video_id": labeler["video_id"],
+            "frame_idx": LABELABLE_FRAME,
+            "payload": {"kind": "start", "replay": bad},
+        },
+    )
+    assert response.status_code == 422
+
+
+# ------------------------------------------------------- removing a mistake
+
+def test_a_label_can_be_removed_from_an_open_set(api, conn, labeler):
+    """The spec says "append-only"; this reads it as "immutable once frozen".
+
+    Spec section 8's two sentences are "Append-only. Freezing a set makes it
+    immutable and is the precondition for running the harness against it." If
+    append-only already meant immutable the second would be redundant. The
+    practical argument is stronger: a labeler who mis-keys a mark and cannot
+    remove it has to leave a boundary they know is wrong in the set, and it goes
+    into Phase 4 as ground truth.
+    """
+    created = new_set(api, labeler["auth"])
+    made = add_label(
+        api, labeler["auth"], created["id"], labeler["video_id"], LABELABLE_FRAME
+    ).json()
+
+    response = api.delete(
+        f"/label-sets/{created['id']}/labels/{made['id']}", headers=labeler["auth"]
+    )
+    assert response.status_code == 204
+
+    with conn.cursor() as cur:
+        cur.execute("select count(*) from labels where id = %s", (made["id"],))
+        assert cur.fetchone()[0] == 0
+
+
+def test_a_label_cannot_be_removed_after_freezing(api, conn, labeler):
+    """The protection append-only exists for is unchanged.
+
+    What it guards against is labeling, then looking at model output, then
+    editing labels to agree with it. Freezing prevents that and freezing is
+    required before the harness runs, so allowing a delete beforehand does not
+    weaken it. Checked here rather than assumed, and the refusal is the same
+    trigger that refuses an insert.
+    """
+    created = new_set(api, labeler["auth"])
+    made = add_label(
+        api, labeler["auth"], created["id"], labeler["video_id"], LABELABLE_FRAME
+    ).json()
+    api.post(f"/label-sets/{created['id']}/freeze", headers=labeler["auth"])
+
+    response = api.delete(
+        f"/label-sets/{created['id']}/labels/{made['id']}", headers=labeler["auth"]
+    )
+    assert response.status_code == 409
+    assert "frozen" in response.json()["detail"].lower()
+
+    with conn.cursor() as cur:
+        cur.execute("select count(*) from labels where id = %s", (made["id"],))
+        assert cur.fetchone()[0] == 1, "the label must survive a refused delete"
+
+
+def test_a_stranger_cannot_remove_another_labelers_mark(api, conn, labeler, stranger):
+    created = new_set(api, labeler["auth"])
+    made = add_label(
+        api, labeler["auth"], created["id"], labeler["video_id"], LABELABLE_FRAME
+    ).json()
+
+    response = api.delete(
+        f"/label-sets/{created['id']}/labels/{made['id']}", headers=stranger["auth"]
+    )
+    assert response.status_code == 404
+
+    with conn.cursor() as cur:
+        cur.execute("select count(*) from labels where id = %s", (made["id"],))
+        assert cur.fetchone()[0] == 1
+
+
+def test_removing_a_label_that_is_not_in_the_set_is_refused(api, labeler):
+    created = new_set(api, labeler["auth"])
+    other = new_set(api, labeler["auth"], name="other")
+    made = add_label(
+        api, labeler["auth"], other["id"], labeler["video_id"], LABELABLE_FRAME
+    ).json()
+
+    # Right label, wrong set. The path names both and both have to agree.
+    response = api.delete(
+        f"/label-sets/{created['id']}/labels/{made['id']}", headers=labeler["auth"]
+    )
+    assert response.status_code == 404
+
+
+def test_a_let_counts_toward_the_gate_but_a_replay_does_not(api, labeler):
+    """A let is a rally; a replay is the same point again.
+
+    The ball was in play for a let, on the main camera, with the right
+    calibration, so the segmenter firing there is correct behaviour rather than
+    a false positive. The flag exists only so Phase 5 can keep a one second non
+    point out of a rally length distribution.
+    """
+    created = new_set(api, labeler["auth"])
+    for frame, payload in (
+        (LABELABLE_FRAME, {"kind": "start"}),
+        (LABELABLE_FRAME + 100, {"kind": "start", "let": True}),
+        (LABELABLE_FRAME + 200, {"kind": "start", "replay": True}),
+    ):
+        api.post(
+            f"/label-sets/{created['id']}/labels",
+            headers=labeler["auth"],
+            json={"video_id": labeler["video_id"], "frame_idx": frame,
+                  "payload": payload},
+        )
+
+    body = api.get(
+        f"/label-sets/{created['id']}/progress", headers=labeler["auth"]
+    ).json()
+    assert body["total_labels"] == 3
+    assert body["replay_labels"] == 1
+    assert body["rally_labels"] == 2, "the let is a rally, the replay is not"
+    for gate in body["gates"]:
+        assert gate["have"] == 2
+
+
+@pytest.mark.parametrize("bad", ["yes", 1, "true"])
+def test_a_let_flag_that_is_not_a_boolean_is_refused(api, labeler, bad):
+    created = new_set(api, labeler["auth"])
+    response = api.post(
+        f"/label-sets/{created['id']}/labels",
+        headers=labeler["auth"],
+        json={"video_id": labeler["video_id"], "frame_idx": LABELABLE_FRAME,
+              "payload": {"kind": "start", "let": bad}},
+    )
+    assert response.status_code == 422

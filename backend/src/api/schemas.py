@@ -122,6 +122,15 @@ class LabelSetProgress(BaseModel):
     frozen: bool
     total_labels: int
     ambiguous_labels: int
+    # Boundaries of a slow motion replay rather than of a rally. A replay is the
+    # same point again from a different camera, so it is not a rally and cannot
+    # move a rally gate. It is marked anyway so Phase 4 can attribute the
+    # segmenter's false positives: the segmenter has no shot change signal and
+    # fires inside replays, and replay footage is about equal in volume to rally
+    # footage, so this is expected to be the largest single cause.
+    replay_labels: int
+    # Everything that is not a replay. This is what `gates[].have` counts.
+    rally_labels: int
     by_video: dict[str, int]
     # Only the gates this set's target can contribute to. A rally_boundary set
     # says nothing about stroke_side_accuracy, and showing an unrelated gate at

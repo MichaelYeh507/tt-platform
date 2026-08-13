@@ -5,8 +5,34 @@
  *
  * Keyboard driven, because the throughput target is what makes Phase 3
  * survivable and a mouse in the hot path is what makes labeling feel like a
- * chore. J and L step, K marks, space plays, A flags ambiguity, S and E choose
- * which boundary is being marked.
+ * chore.
+ *
+ * **Navigation is a shuttle, not a stepper.** Spec section 8 says "J/L scrub",
+ * and scrub in every editor that has ever had a J and an L key means variable
+ * speed transport: tap again to go faster, tap the other way to reverse. The
+ * first build read it as a fixed frame step, which made crossing a 30,000 frame
+ * source 600 keypresses and left the mouse slider as the only coarse control.
+ *
+ * Three things had to change together for it to feel right.
+ *
+ * Seeks are **coalesced**. One is in flight at a time and the target is always
+ * the most recent request, so holding a key or dragging the timeline collapses
+ * to the frame you ended on instead of replaying every frame you passed
+ * through. The first build awaited each seek in the key handler, so auto repeat
+ * queued them and the lag grew with how long you held the key.
+ *
+ * Reverse is **simulated**. HTML5 video has no negative playback rate, so
+ * reverse shuttle runs a clock and seeks backwards by elapsed time times rate.
+ * A backward seek on a real 1080p labeling copy measures about 59 ms at p50,
+ * not the 8.3 ms the keyframe interval sweep reported: that sweep ran at
+ * 960x540 on a flat synthetic field, and four times the pixels of real footage
+ * is most of the difference. 59 ms is why the coalescing below is not optional.
+ * A reverse tick asks for one frame and gets whatever the clock says has
+ * elapsed by the time it lands, which is the right behaviour: the speed stays
+ * honest and only the smoothness suffers.
+ *
+ * Frame stepping moved to **, and .**, which is where every editor puts it and
+ * which frees J and L to mean speed.
  *
  * Three rules from CLAUDE.md are visible in what this component does and does
  * not do.
@@ -41,10 +67,31 @@ import {
 } from "@/lib/api";
 import { clampFrame, formatTimecode, seekToFrame, timeToFrame } from "@/lib/frames";
 
-/** How far J and L move, and the modifiers that change it. */
+/**
+ * Shuttle speeds, in multiples of real time. Each tap moves one along.
+ *
+ * It stops at 8 because that is where the browser stops. Measured in Chromium
+ * on a 1080p50 labeling copy, effective rate against requested:
+ *
+ *   1x -> 1.0x    2x -> 2.0x    4x -> 4.0x    8x -> 7.3x    16x -> 8.1x
+ *
+ * So 16x decodes no faster than 8x and only misreports what the tool is doing.
+ * Coarse movement past this speed is the arrow keys, which seek rather than
+ * decode and so are not bounded by it.
+ */
+const SHUTTLE_RATES = [1, 2, 4, 8] as const;
+
+/** Frame step sizes for `,` and `.`, plain and with modifiers. */
 const STEP_PLAIN = 1;
 const STEP_SHIFT = 10;
-const STEP_ALT = 50;
+
+/**
+ * Coarse jumps for the arrow keys, in seconds. These are seeks, so they cost
+ * one seek regardless of distance rather than scaling with it, which is what
+ * makes them the right tool for crossing a source rather than a faster shuttle.
+ */
+const JUMP_SECONDS = 5;
+const JUMP_SECONDS_SHIFT = 30;
 
 interface Props {
   labelSet: LabelSet;
@@ -66,7 +113,34 @@ export default function LabelTool({ labelSet, videos }: Props) {
   const [frame, setFrame] = useState(videos[0]?.first_labelable_frame ?? 0);
   const [kind, setKind] = useState<BoundaryKind>("start");
   const [ambiguous, setAmbiguous] = useState(false);
-  const [playing, setPlaying] = useState(false);
+  /**
+   * Whether the next mark bounds a slow motion replay rather than a rally.
+   *
+   * A replay is the same point again from a different camera, so it is not a
+   * rally: there is one calibration per video fitted to the main camera, and a
+   * replay's bounce coordinates would be projected through the wrong homography
+   * entirely. It is marked anyway so Phase 4 can attribute the segmenter's
+   * false positives, because the segmenter has no shot change signal and fires
+   * inside replays, and replay footage measures about equal in volume to rally
+   * footage. Replay marks never reach the gate; the API counts them separately.
+   */
+  const [replay, setReplay] = useState(false);
+  /**
+   * Whether the next mark bounds a service let rather than a scored point.
+   *
+   * Unlike a replay, a let IS a rally: the ball was in play, it is the main
+   * camera, the calibration is right, and the segmenter firing there is correct
+   * behaviour rather than a false positive. ITTF puts the ball in play until the
+   * rally "is decided as a let or a point", so a let is a completed rally that
+   * scored nothing, and the replayed point is a second rally.
+   *
+   * So a let counts toward the gate. The flag exists only so Phase 5 can keep a
+   * one second non-point out of a rally length distribution without losing the
+   * fact that it happened.
+   */
+  const [isLet, setIsLet] = useState(false);
+  /** Signed: magnitude is the rate, sign is direction, 0 is stopped. */
+  const [shuttle, setShuttle] = useState(0);
   const [labels, setLabels] = useState<Label[]>([]);
   const [progress, setProgress] = useState<LabelSetProgress | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
@@ -78,6 +152,16 @@ export default function LabelTool({ labelSet, videos }: Props) {
   const lastFrame = Math.max(firstFrame, (video?.frame_count ?? 1) - 1);
   const frozen = labelSet.frozen_at !== null;
 
+  // The current frame, readable from inside animation callbacks without making
+  // them depend on a re-render. Written by every place that moves the playhead
+  // and mirrored here for anything that sets `frame` some other way. Not
+  // assigned during render, which React 19 forbids and which would also make
+  // the value depend on when a render happened to run.
+  const frameRef = useRef(frame);
+  useEffect(() => {
+    frameRef.current = frame;
+  }, [frame]);
+
   const say = useCallback((text: string, tone: Toast["tone"] = "ok") => {
     setToast({ text, tone, at: Date.now() });
   }, []);
@@ -88,12 +172,132 @@ export default function LabelTool({ labelSet, videos }: Props) {
     return () => clearTimeout(timer);
   }, [toast]);
 
-  // Load the media for the selected video.
-  //
-  // The loaded url is stored with the video it belongs to rather than being
-  // cleared first. Clearing would be a synchronous state write inside an
-  // effect, which costs a second render pass, and deriving instead means there
-  // is no window in which a stale url is paired with a new video.
+  // ---------------------------------------------------------------- seeking
+
+  // One seek in flight, target always the latest request. Without this, holding
+  // a key queues a seek per repeat and the video walks through every frame you
+  // asked for in turn, arriving later and later behind the keyboard.
+  const targetRef = useRef<number | null>(null);
+  const seekingRef = useRef(false);
+
+  // A loop rather than a recursive callback, so it does not need to name
+  // itself, and so that everything requested while a seek is in flight
+  // collapses to the last one instead of being replayed in order.
+  const pump = useCallback(async () => {
+    const element = videoRef.current;
+    if (!element || seekingRef.current) return;
+    seekingRef.current = true;
+    try {
+      while (targetRef.current !== null) {
+        const next = targetRef.current;
+        targetRef.current = null;
+        await seekToFrame(element, next, fps);
+      }
+    } finally {
+      seekingRef.current = false;
+    }
+  }, [fps]);
+
+  const goto = useCallback(
+    (target: number) => {
+      if (!video) return;
+      const next = clampFrame(Math.round(target), firstFrame, lastFrame);
+      frameRef.current = next;
+      setFrame(next);
+      targetRef.current = next;
+      void pump();
+    },
+    [video, firstFrame, lastFrame, pump],
+  );
+
+  // ------------------------------------------------------------- transport
+
+  const stop = useCallback(() => setShuttle(0), []);
+
+  const shuttleBy = useCallback((direction: -1 | 1) => {
+    setShuttle((current) => {
+      // Changing direction starts over at 1x rather than mirroring the speed,
+      // because the usual reason to reverse is that you overshot.
+      if (current === 0 || Math.sign(current) !== direction) return direction;
+      const index = SHUTTLE_RATES.indexOf(
+        Math.abs(current) as (typeof SHUTTLE_RATES)[number],
+      );
+      const next = SHUTTLE_RATES[Math.min(index + 1, SHUTTLE_RATES.length - 1)];
+      return direction * next;
+    });
+  }, []);
+
+  const step = useCallback(
+    (direction: -1 | 1, size: number) => {
+      setShuttle(0);
+      goto(frameRef.current + direction * size);
+    },
+    [goto],
+  );
+
+  // Forward transport is the element's own playback, which is smooth and does
+  // not cost a seek per frame.
+  useEffect(() => {
+    const element = videoRef.current;
+    if (!element) return;
+    if (shuttle > 0) {
+      element.playbackRate = shuttle;
+      void element.play().catch(() => setShuttle(0));
+    } else {
+      element.pause();
+    }
+  }, [shuttle]);
+
+  // Reverse transport is simulated, because HTML5 video has no negative rate.
+  // A clock rather than a fixed step per tick, so the speed is honest whatever
+  // the frame rate of the animation callback turns out to be.
+  useEffect(() => {
+    if (shuttle >= 0) return;
+    let raf = 0;
+    let last = performance.now();
+    const tick = (now: number) => {
+      const elapsed = (now - last) / 1000;
+      last = now;
+      const back = Math.max(1, Math.round(elapsed * fps * -shuttle));
+      const next = clampFrame(frameRef.current - back, firstFrame, lastFrame);
+      frameRef.current = next;
+      setFrame(next);
+      targetRef.current = next;
+      void pump();
+      if (next <= firstFrame) {
+        setShuttle(0);
+        return;
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [shuttle, fps, firstFrame, lastFrame, pump]);
+
+  // While playing forward the clock moves, not the frame counter, so read it
+  // back. Also stops at the end of the labelable range rather than running on.
+  useEffect(() => {
+    if (shuttle <= 0) return;
+    let raf = 0;
+    const tick = () => {
+      const element = videoRef.current;
+      if (element) {
+        const current = timeToFrame(element.currentTime, fps);
+        frameRef.current = current;
+        setFrame(current);
+        if (current >= lastFrame) {
+          setShuttle(0);
+          return;
+        }
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [shuttle, fps, lastFrame]);
+
+  // ---------------------------------------------------------------- labels
+
   useEffect(() => {
     if (!video) return;
     let cancelled = false;
@@ -130,34 +334,9 @@ export default function LabelTool({ labelSet, videos }: Props) {
   }, [labelSet.id, video, say]);
 
   useEffect(() => {
-    // Wrapped rather than called directly: `refresh` writes state, and doing
-    // that synchronously from an effect body triggers a cascading render.
     const timer = setTimeout(() => void refresh(), 0);
     return () => clearTimeout(timer);
   }, [refresh]);
-
-  const goto = useCallback(
-    async (target: number) => {
-      const element = videoRef.current;
-      if (!element || !video) return;
-      const next = clampFrame(Math.round(target), firstFrame, lastFrame);
-      setFrame(next);
-      await seekToFrame(element, next, fps);
-    },
-    [video, firstFrame, lastFrame, fps],
-  );
-
-  const step = useCallback(
-    (direction: -1 | 1, size: number) => {
-      const element = videoRef.current;
-      if (element && !element.paused) {
-        element.pause();
-        setPlaying(false);
-      }
-      void goto(frame + direction * size);
-    },
-    [frame, goto],
-  );
 
   const mark = useCallback(async () => {
     if (!video || busy) return;
@@ -165,17 +344,25 @@ export default function LabelTool({ labelSet, videos }: Props) {
       say("this set is frozen; labels cannot be added", "warn");
       return;
     }
+    // Marking is a decision about one frame, so stop moving first.
+    setShuttle(0);
+    const at = frameRef.current;
     setBusy(true);
     try {
       await api.appendLabel(labelSet.id, {
         video_id: video.id,
-        frame_idx: frame,
-        payload: { kind },
+        frame_idx: at,
+        payload: {
+          kind,
+          ...(replay ? { replay: true } : {}),
+          ...(isLet ? { let: true } : {}),
+        },
         ambiguous,
         note: null,
       });
       say(
-        `${kind} at frame ${frame}${ambiguous ? ", flagged ambiguous" : ""}`,
+        `${replay ? "replay " : ""}${isLet ? "let " : ""}${kind} at frame ${at}` +
+          `${ambiguous ? ", flagged ambiguous" : ""}`,
         "ok",
       );
       // Marking a start almost always means an end is next, and vice versa.
@@ -190,21 +377,63 @@ export default function LabelTool({ labelSet, videos }: Props) {
     } finally {
       setBusy(false);
     }
-  }, [video, busy, frozen, labelSet.id, frame, kind, ambiguous, say, refresh]);
+  }, [video, busy, frozen, labelSet.id, kind, ambiguous, replay, isLet, say, refresh]);
 
-  const togglePlay = useCallback(() => {
-    const element = videoRef.current;
-    if (!element) return;
-    if (element.paused) {
-      void element.play();
-      setPlaying(true);
-    } else {
-      element.pause();
-      setPlaying(false);
-      // Playing moves the clock rather than the frame counter, so resync.
-      setFrame(timeToFrame(element.currentTime, fps));
-    }
-  }, [fps]);
+  const removeLabel = useCallback(
+    async (label?: Label) => {
+      const doomed = label ?? labels[labels.length - 1];
+      if (!doomed) {
+        say("nothing to undo", "warn");
+        return;
+      }
+      if (frozen) {
+        say("this set is frozen; labels cannot be removed", "warn");
+        return;
+      }
+      try {
+        await api.deleteLabel(labelSet.id, doomed.id);
+        say(
+          `removed ${doomed.payload.kind} at frame ${doomed.frame_idx}`,
+          "ok",
+        );
+        // The next mark is almost always the one just removed, so put the
+        // start/end toggle back where it was rather than leaving it flipped.
+        if (doomed.payload.kind === "start" || doomed.payload.kind === "end") {
+          setKind(doomed.payload.kind);
+        }
+        await refresh();
+      } catch (error) {
+        say(
+          error instanceof ApiError ? error.message : "could not remove the label",
+          "error",
+        );
+      }
+    },
+    [labels, frozen, labelSet.id, say, refresh],
+  );
+
+  const jumpToMark = useCallback(
+    (direction: -1 | 1) => {
+      const frames = labels
+        .map((label) => label.frame_idx)
+        .filter((f): f is number => f !== null)
+        .sort((a, b) => a - b);
+      const current = frameRef.current;
+      const found =
+        direction === 1
+          ? frames.find((f) => f > current + 1)
+          : [...frames].reverse().find((f) => f < current - 1);
+      if (found === undefined) {
+        say(direction === 1 ? "no later mark" : "no earlier mark", "warn");
+        return;
+      }
+      setShuttle(0);
+      goto(found);
+    },
+    [labels, goto, say],
+  );
+
+  // ------------------------------------------------------------- keyboard
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -212,27 +441,66 @@ export default function LabelTool({ labelSet, videos }: Props) {
       if (target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) {
         return;
       }
-      const size = event.altKey ? STEP_ALT : event.shiftKey ? STEP_SHIFT : STEP_PLAIN;
+      if (event.metaKey || event.ctrlKey) return;
+
+      const size = event.shiftKey ? STEP_SHIFT : STEP_PLAIN;
+      const jumpSeconds = event.shiftKey ? JUMP_SECONDS_SHIFT : JUMP_SECONDS;
       switch (event.key.toLowerCase()) {
         case "j":
           event.preventDefault();
-          step(-1, size);
+          shuttleBy(-1);
           break;
         case "l":
           event.preventDefault();
+          shuttleBy(1);
+          break;
+        case " ":
+          event.preventDefault();
+          setShuttle((current) => (current === 0 ? 1 : 0));
+          break;
+        case ",":
+          event.preventDefault();
+          step(-1, size);
+          break;
+        case ".":
+          event.preventDefault();
           step(1, size);
+          break;
+        case "arrowleft":
+          event.preventDefault();
+          step(-1, Math.round(jumpSeconds * fps));
+          break;
+        case "arrowright":
+          event.preventDefault();
+          step(1, Math.round(jumpSeconds * fps));
+          break;
+        case "[":
+          event.preventDefault();
+          jumpToMark(-1);
+          break;
+        case "]":
+          event.preventDefault();
+          jumpToMark(1);
           break;
         case "k":
           event.preventDefault();
           void mark();
           break;
-        case " ":
-          event.preventDefault();
-          togglePlay();
-          break;
         case "a":
           event.preventDefault();
           setAmbiguous((value) => !value);
+          break;
+        case "r":
+          event.preventDefault();
+          setReplay((value) => !value);
+          break;
+        case "n":
+          event.preventDefault();
+          setIsLet((value) => !value);
+          break;
+        case "u":
+          event.preventDefault();
+          void removeLabel();
           break;
         case "s":
           event.preventDefault();
@@ -242,33 +510,35 @@ export default function LabelTool({ labelSet, videos }: Props) {
           event.preventDefault();
           setKind("end");
           break;
+        case "escape":
+          event.preventDefault();
+          stop();
+          break;
         default:
           break;
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [step, mark, togglePlay]);
+  }, [shuttleBy, step, mark, jumpToMark, removeLabel, stop, fps]);
 
-  // While playing, keep the frame readout honest without seeking.
-  useEffect(() => {
-    if (!playing) return;
-    let raf = 0;
-    const tick = () => {
-      const element = videoRef.current;
-      if (element) setFrame(timeToFrame(element.currentTime, fps));
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [playing, fps]);
-
-  const marksHere = useMemo(
-    () => labels.filter((label) => Math.abs((label.frame_idx ?? -1) - frame) <= 2),
-    [labels, frame],
+  const markFrames = useMemo(
+    () =>
+      labels
+        .map((label) => ({
+          frame: label.frame_idx ?? 0,
+          kind: label.payload.kind,
+          replay: label.payload.replay === true,
+          id: label.id,
+        }))
+        .filter((m) => m.frame >= firstFrame),
+    [labels, firstFrame],
   );
 
   const boundaryGate = progress?.gates[0];
+  const span = Math.max(1, lastFrame - firstFrame);
+  const speedLabel =
+    shuttle === 0 ? "paused" : `${shuttle < 0 ? "reverse " : ""}${Math.abs(shuttle)}x`;
 
   return (
     <div className="min-h-screen bg-neutral-950 text-neutral-100">
@@ -276,7 +546,9 @@ export default function LabelTool({ labelSet, videos }: Props) {
         <div className="flex flex-wrap items-baseline justify-between gap-3">
           <div>
             <h1 className="text-lg font-semibold">{labelSet.name}</h1>
-            <p className="text-sm text-neutral-400">{labelSet.protocol_note}</p>
+            <p className="max-w-3xl text-xs text-neutral-500">
+              {labelSet.protocol_note}
+            </p>
           </div>
           <div className="text-right text-sm">
             {frozen ? (
@@ -301,12 +573,16 @@ export default function LabelTool({ labelSet, videos }: Props) {
                 playsInline
                 preload="auto"
                 className="w-full"
-                onLoadedData={() => void goto(firstFrame)}
-                onPause={() => setPlaying(false)}
+                onLoadedData={() => goto(firstFrame)}
               />
             ) : (
               <div className="flex aspect-video items-center justify-center text-neutral-500">
                 loading media
+              </div>
+            )}
+            {shuttle !== 0 && (
+              <div className="absolute right-3 top-3 rounded bg-black/70 px-2 py-1 font-mono text-sm text-sky-300">
+                {speedLabel}
               </div>
             )}
           </div>
@@ -318,20 +594,44 @@ export default function LabelTool({ labelSet, videos }: Props) {
             <span className="text-neutral-400">
               {formatTimecode(frame / fps)} · {fps} fps
             </span>
-            <span className="text-neutral-500">
+            <span className={shuttle === 0 ? "text-neutral-600" : "text-sky-400"}>
+              {speedLabel}
+            </span>
+            <span className="text-neutral-600">
               labelable {firstFrame.toLocaleString()} to {lastFrame.toLocaleString()}
             </span>
           </div>
 
-          <input
-            type="range"
-            min={firstFrame}
-            max={lastFrame}
-            value={frame}
-            onChange={(event) => void goto(Number(event.target.value))}
-            className="mt-2 w-full accent-sky-500"
-            aria-label="scrub"
-          />
+          {/* Timeline. The ticks are the labeler's own marks, not model output. */}
+          <div className="relative mt-2">
+            <input
+              type="range"
+              min={firstFrame}
+              max={lastFrame}
+              value={frame}
+              onChange={(event) => {
+                setShuttle(0);
+                goto(Number(event.target.value));
+              }}
+              className="w-full accent-sky-500"
+              aria-label="scrub"
+            />
+            <div className="pointer-events-none absolute inset-x-0 top-0 h-2">
+              {markFrames.map((m) => (
+                <span
+                  key={m.id}
+                  className={`absolute w-px ${
+                    m.replay
+                      ? "top-1 h-1 bg-violet-400"
+                      : m.kind === "start"
+                        ? "top-0 h-2 bg-emerald-400"
+                        : "top-0 h-2 bg-rose-400"
+                  }`}
+                  style={{ left: `${((m.frame - firstFrame) / span) * 100}%` }}
+                />
+              ))}
+            </div>
+          </div>
 
           <div className="mt-4 flex flex-wrap items-center gap-2">
             <button
@@ -365,19 +665,66 @@ export default function LabelTool({ labelSet, videos }: Props) {
               ambiguous <kbd className="ml-1 opacity-60">A</kbd>
             </button>
             <button
+              onClick={() => setIsLet((value) => !value)}
+              className={`rounded px-3 py-1.5 text-sm ${
+                isLet ? "bg-cyan-700 text-white" : "bg-neutral-800 text-neutral-300"
+              }`}
+            >
+              let <kbd className="ml-1 opacity-60">N</kbd>
+            </button>
+            <button
+              onClick={() => setReplay((value) => !value)}
+              className={`rounded px-3 py-1.5 text-sm ${
+                replay ? "bg-violet-600 text-white" : "bg-neutral-800 text-neutral-300"
+              }`}
+            >
+              replay <kbd className="ml-1 opacity-60">R</kbd>
+            </button>
+            <button
               onClick={() => void mark()}
               disabled={busy || frozen}
-              className="rounded bg-sky-600 px-4 py-1.5 text-sm font-semibold text-white disabled:opacity-40"
+              className={`rounded px-4 py-1.5 text-sm font-semibold text-white disabled:opacity-40 ${
+                replay ? "bg-violet-600" : "bg-sky-600"
+              }`}
             >
-              mark {kind} <kbd className="ml-1 opacity-60">K</kbd>
+              mark {replay ? "replay " : ""}
+              {isLet ? "let " : ""}
+              {kind} <kbd className="ml-1 opacity-60">K</kbd>
+            </button>
+            <button
+              onClick={() => void removeLabel()}
+              disabled={frozen || labels.length === 0}
+              className="rounded bg-neutral-800 px-3 py-1.5 text-sm text-neutral-300 disabled:opacity-40"
+            >
+              undo last <kbd className="ml-1 opacity-60">U</kbd>
             </button>
           </div>
 
-          <p className="mt-3 text-xs text-neutral-500">
-            <kbd>J</kbd> back · <kbd>L</kbd> forward · <kbd>shift</kbd> ten frames ·{" "}
-            <kbd>alt</kbd> fifty · <kbd>space</kbd> play · <kbd>K</kbd> mark ·{" "}
-            <kbd>A</kbd> ambiguous
-          </p>
+          <dl className="mt-4 grid grid-cols-2 gap-x-8 gap-y-1 text-xs text-neutral-500 sm:grid-cols-3">
+            <div>
+              <kbd>J</kbd> / <kbd>L</kbd> shuttle to {SHUTTLE_RATES[SHUTTLE_RATES.length - 1]}x,
+              tap again to go faster
+            </div>
+            <div>
+              <kbd>space</kbd> play and pause · <kbd>esc</kbd> stop
+            </div>
+            <div>
+              <kbd>,</kbd> / <kbd>.</kbd> one frame, <kbd>shift</kbd> ten
+            </div>
+            <div>
+              <kbd>&larr;</kbd> / <kbd>&rarr;</kbd> {JUMP_SECONDS} s,{" "}
+              <kbd>shift</kbd> {JUMP_SECONDS_SHIFT} s
+            </div>
+            <div>
+              <kbd>[</kbd> / <kbd>]</kbd> previous and next mark
+            </div>
+            <div>
+              <kbd>K</kbd> mark · <kbd>U</kbd> undo last
+            </div>
+            <div>
+              <kbd>A</kbd> ambiguous · <kbd>R</kbd> replay · <kbd>N</kbd> let
+            </div>
+          </dl>
 
           {video?.development_reason && (
             <p className="mt-3 rounded border border-amber-900/60 bg-amber-950/40 p-3 text-xs text-amber-200">
@@ -397,6 +744,7 @@ export default function LabelTool({ labelSet, videos }: Props) {
               onChange={(event) => {
                 const next =
                   videos.find((v) => v.id === event.target.value) ?? null;
+                setShuttle(0);
                 setVideo(next);
                 // Never land inside the development head of the new source.
                 setFrame(next?.first_labelable_frame ?? 0);
@@ -443,6 +791,12 @@ export default function LabelTool({ labelSet, videos }: Props) {
                 <span className="text-neutral-400">ambiguous</span>
                 <span className="font-mono">{progress.ambiguous_labels}</span>
               </div>
+              <div className="flex justify-between">
+                <span className="text-violet-400">replay, not a rally</span>
+                <span className="font-mono text-violet-400">
+                  {progress.replay_labels}
+                </span>
+              </div>
               {Object.entries(progress.by_video).map(([ref, count]) => (
                 <div key={ref} className="flex justify-between text-neutral-500">
                   <span>{ref}</span>
@@ -457,32 +811,45 @@ export default function LabelTool({ labelSet, videos }: Props) {
               marks on this source
             </h2>
             <ul className="mt-2 max-h-72 space-y-1 overflow-y-auto text-sm">
-              {labels.length === 0 && (
-                <li className="text-neutral-600">none yet</li>
-              )}
+              {labels.length === 0 && <li className="text-neutral-600">none yet</li>}
               {labels.map((label) => (
-                <li key={label.id}>
+                <li key={label.id} className="flex items-center gap-1">
                   <button
-                    onClick={() => void goto(label.frame_idx ?? 0)}
-                    className={`flex w-full justify-between rounded px-2 py-1 text-left hover:bg-neutral-800 ${
-                      marksHere.some((m) => m.id === label.id)
+                    onClick={() => {
+                      setShuttle(0);
+                      goto(label.frame_idx ?? 0);
+                    }}
+                    className={`flex flex-1 justify-between rounded px-2 py-1 text-left hover:bg-neutral-800 ${
+                      Math.abs((label.frame_idx ?? -1) - frame) <= 2
                         ? "bg-neutral-800"
                         : ""
                     }`}
                   >
                     <span
                       className={
-                        label.payload.kind === "start"
-                          ? "text-emerald-400"
-                          : "text-rose-400"
+                        label.payload.replay === true
+                          ? "text-violet-400"
+                          : label.payload.kind === "start"
+                            ? "text-emerald-400"
+                            : "text-rose-400"
                       }
                     >
+                      {label.payload.replay === true && "replay "}
+                      {label.payload.let === true && "let "}
                       {label.payload.kind}
                       {label.ambiguous && " ?"}
                     </span>
                     <span className="font-mono text-neutral-400">
                       {label.frame_idx?.toLocaleString()}
                     </span>
+                  </button>
+                  <button
+                    onClick={() => void removeLabel(label)}
+                    disabled={frozen}
+                    title="remove this mark"
+                    className="rounded px-1 text-neutral-600 hover:bg-neutral-800 hover:text-rose-400 disabled:opacity-30"
+                  >
+                    &times;
                   </button>
                 </li>
               ))}

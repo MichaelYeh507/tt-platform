@@ -20,12 +20,70 @@ import LabelTool from "./LabelTool";
 import { ApiError, api, type LabelSet, type Video } from "@/lib/api";
 import { getSupabase, supabaseConfigured } from "@/lib/supabase";
 
+/**
+ * Recorded at creation and fixed for the life of the set. Spec section 8: a
+ * protocol written afterwards describes what was done rather than constraining
+ * it.
+ *
+ * START is the racket contact that puts the ball into play, matching TTHQ.
+ * Decided 2026-08-13 after measuring where their `Begin` actually sits: over
+ * their 28 annotated serves it is a median of 7 frames before the first bounce,
+ * where a toss release predicts about 23 and a strike about 5.
+ *
+ * ITTF Law 2.5.1 puts the ball in play earlier, at the toss release, and that
+ * was the first choice. It was reversed for two reasons that both matter more
+ * than being right about the rulebook.
+ *
+ * The segmenter fires at the toss: `PROJECT-STATE` measures its starts running
+ * early by a median of 17.5 frames against TTHQ's strike-based `Begin`, which is
+ * the flight time of a legal 16 cm toss. Labeling at the toss would therefore
+ * produce a Phase 4 boundary offset near zero, and no reader could distinguish a
+ * well calibrated segmenter from a definition chosen to make it look calibrated.
+ * Labeling at the strike produces an offset near 17.5 that nobody can accuse
+ * this project of engineering.
+ *
+ * And the strike is the crisper frame. At release the ball separates from the
+ * palm gradually, about 3 cm in the first frame; at the strike it goes from
+ * momentarily stationary to 15 to 25 m/s between one frame and the next.
+ *
+ * The 0.36 s of toss is not lost. It is a measured constant and Phase 5 can add
+ * it back if a rally duration should ever be rules correct.
+ */
 const DEFAULT_PROTOCOL = [
-  "Mark a start on the first frame of the serve motion that produces the rally,",
-  "and an end on the first frame after the last ball contact of the point.",
-  "A boundary is one event: a rally contributes two.",
-  "If the start or end genuinely cannot be placed within a few frames, mark it",
-  "and flag it ambiguous rather than guessing.",
+  "START: the frame of the racket contact that serves the ball into play. This",
+  "is the first frame in which the ball has left the bat, and it matches TTHQ's",
+  "own Begin. ITTF Law 2.5.1 puts the ball in play earlier, at the toss release,",
+  "which is about 18 frames sooner at 50 fps; that is deliberately not used",
+  "here, because the segmenter fires at the toss and labeling there would make",
+  "its boundary offset look good for a reason that is about the definition.",
+  "END: the frame of the last contact the ball makes with a racket or with the",
+  "table, whichever is later. A ball hit into the net ends at the racket",
+  "contact that sent it there; a ball hit long ends at that racket contact; a",
+  "point won on the table ends at the final bounce. The ball reaching the floor",
+  "afterwards is not part of the rally.",
+  "A boundary is one event, so a rally contributes two.",
+  "AMBIGUOUS: if the serve contact or the final contact is occluded, off frame,",
+  "or otherwise cannot be placed within a few frames, mark the best guess and",
+  "press A. A logged uncertainty is worth more than a guess that later reads as",
+  "ground truth.",
+  "A SERVICE LET is a rally and is marked as one. The ball was in play, it is",
+  "the main camera, and the segmenter firing there is correct rather than a",
+  "false positive, so leaving it unmarked would penalise it for being right.",
+  "ITTF puts the ball in play until the rally is decided as a let or a point, so",
+  "a let is a completed rally that scored nothing and the replayed point is a",
+  "second rally: mark both. Press N while marking a let, which records that it",
+  "was one. It still counts toward the target; the flag exists only so a one",
+  "second non-point can be kept out of a rally length distribution later.",
+  "REPLAYS are not rallies and are never marked as one. A slow motion replay is",
+  "the same point again from a different camera, and there is one calibration",
+  "per video fitted to the main camera, so a replay's bounce coordinates would",
+  "be projected through the wrong homography entirely. Mark a replay's start and",
+  "end with R held on, which records it as a replay rather than a rally: it",
+  "never counts toward the 200 boundary target, and it exists so Phase 4 can say",
+  "which of the segmenter's false positives fell inside a replay. Measured over",
+  "the annotated footage, replays are 7.6 percent of frames against 7.5 percent",
+  "for rallies, so this is expected to be the largest single cause of false",
+  "positives and the segmenter has no shot change signal to tell them apart.",
 ].join(" ");
 
 export default function LabelPage() {

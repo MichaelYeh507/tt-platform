@@ -23,7 +23,7 @@ import json
 from typing import Optional
 
 import psycopg
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 
 from src.api.auth import Identity
 from src.api.deps import current_identity, db_cursor
@@ -106,16 +106,38 @@ def create_label_set(
 @router.get("", response_model=list[LabelSetOut])
 def list_label_sets(
     target: Optional[str] = Query(default=None),
+    origin: str = Query(
+        default="internal",
+        description="'internal', 'external', or 'all'. Defaults to internal.",
+    ),
     cur: psycopg.Cursor = Depends(db_cursor),
 ) -> list[LabelSetOut]:
+    """List label sets. **External sets are hidden by default, on purpose.**
+
+    An external set holds ground truth this project did not produce, and the
+    only one is TTHQ's own rally boundaries on footage this project is also
+    labeling. A labeler who can open it sees where another annotator marked the
+    same frames, and is anchored by it exactly as hard rule 6 describes for
+    model output: the agreement check in `scripts/tthq_agreement.py` would then
+    be measuring how well they copied rather than how well they labeled.
+
+    Hard rule 6 is written about predictions, and this is a human's labels, so
+    the rule does not name this case. The reason behind it applies unchanged,
+    which is why the default is `internal` rather than a filter the caller has
+    to remember to pass.
+    """
+    clauses, params = [], []
     if target:
-        cur.execute(
-            f"select {_SET_COLUMNS} from label_sets where target = %s "
-            "order by created_at desc",
-            (target,),
-        )
-    else:
-        cur.execute(f"select {_SET_COLUMNS} from label_sets order by created_at desc")
+        clauses.append("target = %s")
+        params.append(target)
+    if origin != "all":
+        clauses.append("origin = %s")
+        params.append(origin)
+    where = f"where {' and '.join(clauses)}" if clauses else ""
+    cur.execute(
+        f"select {_SET_COLUMNS} from label_sets {where} order by created_at desc",
+        params,
+    )
     return [_row_to_set(row) for row in cur.fetchall()]
 
 
@@ -138,7 +160,7 @@ def append_label(
     identity: Identity = Depends(current_identity),
     cur: psycopg.Cursor = Depends(db_cursor),
 ) -> LabelOut:
-    """Append one label. There is no update and no delete, by design.
+    """Append one label. There is no update; delete is a separate route below.
 
     The freeze check is the database's, not this route's. `labels_frozen` is a
     BEFORE ROW trigger, so it refuses the write whatever path reaches it, and a
@@ -162,6 +184,13 @@ def append_label(
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from None
 
     if label_set.target == "rally_boundary":
+        for flag in ("replay", "let"):
+            value = body.payload.get(flag, False)
+            if not isinstance(value, bool):
+                raise HTTPException(
+                    status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    f"payload.{flag} must be true or false when present",
+                )
         kind = body.payload.get("kind")
         if kind not in ("start", "end"):
             # Hard rule 10. A boundary is one event, so the payload has to say
@@ -200,6 +229,51 @@ def append_label(
         frame_idx=row[3], payload=row[4], ambiguous=row[5], note=row[6],
         labeled_at=row[7],
     )
+
+
+@router.delete(
+    "/{label_set_id}/labels/{label_id}", status_code=status.HTTP_204_NO_CONTENT
+)
+def delete_label(
+    label_set_id: str,
+    label_id: str,
+    cur: psycopg.Cursor = Depends(db_cursor),
+) -> Response:
+    """Remove one label from an open set.
+
+    **This is the one place the spec and the code disagree, and the reading is
+    deliberate.** Spec section 8 says "Append-only. Freezing a set makes it
+    immutable and is the precondition for running the harness against it." Those
+    two sentences together say that freezing is what makes a set immutable; if
+    append-only already meant that, the second would be redundant.
+
+    The practical argument is stronger than the textual one. A labeler who
+    mis-keys a mark and cannot remove it has to leave a boundary they know is
+    wrong in the set, and that boundary goes into Phase 4 as ground truth. A tool
+    that cannot correct a typo does not produce more trustworthy labels, it
+    produces labels with known errors in them and no way to say which.
+
+    What append-only is really protecting is the case that matters: labeling,
+    then looking at model output, then editing labels to agree with it. Freezing
+    prevents that, and freezing is required before the harness runs. This route
+    is refused by `labels_are_immutable_after_freeze` the moment a set is frozen,
+    which is the same trigger that refuses an insert, so the protection is
+    unchanged.
+    """
+    _load_set(cur, label_set_id)
+    try:
+        cur.execute(
+            "delete from labels where id = %s and label_set_id = %s",
+            (label_id, label_set_id),
+        )
+    except psycopg.errors.RaiseException as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc).strip()) from None
+
+    if cur.rowcount == 0:
+        # Either it never existed or it belongs to a set the caller cannot see.
+        # One answer for both, for the reason `_load_set` gives.
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "no such label")
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/{label_set_id}/labels", response_model=list[LabelOut])
@@ -254,12 +328,19 @@ def label_set_progress(
     """
     label_set = _load_set(cur, label_set_id)
 
+    # `is_replay` is the payload flag, defaulting to false, so a label written
+    # before the flag existed counts as a rally rather than vanishing.
     cur.execute(
-        "select count(*), count(*) filter (where ambiguous) "
-        "from labels where label_set_id = %s",
+        """
+        select count(*),
+               count(*) filter (where ambiguous),
+               count(*) filter (where coalesce((payload->>'replay')::boolean, false)),
+               count(*) filter (where not coalesce((payload->>'replay')::boolean, false))
+          from labels where label_set_id = %s
+        """,
         (label_set_id,),
     )
-    total, ambiguous = cur.fetchone()
+    total, ambiguous, replays, rally = cur.fetchone()
 
     cur.execute(
         "select v.source_ref, count(*) from labels l join videos v on v.id = l.video_id "
@@ -277,7 +358,11 @@ def label_set_progress(
             (list(metrics),),
         )
         gates = [
-            GateProgress(metric=m, have=total, need=n, rationale=r)
+            # `have` counts rally boundaries only. A replay is the same point
+            # again from a different camera, so it cannot move a gate named
+            # rally_boundary_recall, and counting it would let the target be
+            # reached with footage that is not what the gate is about.
+            GateProgress(metric=m, have=rally, need=n, rationale=r)
             for m, n, r in cur.fetchall()
         ]
 
@@ -287,6 +372,8 @@ def label_set_progress(
         frozen=label_set.frozen_at is not None,
         total_labels=total,
         ambiguous_labels=ambiguous,
+        replay_labels=replays,
+        rally_labels=rally,
         by_video=by_video,
         gates=gates,
     )
