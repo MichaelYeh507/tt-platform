@@ -106,10 +106,16 @@ backend/src/api/routes/      HTTP surface
 backend/src/api/services/    business logic
 backend/src/engines/         torch.hub wrappers, swappable by config
 backend/src/worker/          job claim loop
-backend/src/eval/            wilson.py, harness.py
+backend/src/eval/            wilson.py, median.py, harness.py, phase4.py, frame_set.py
 backend/tests/               pytest
 frontend/src/app/dashboard/  routes per spec §9
 ```
+
+**`README.md` at the root carries measured numbers and nothing else.** It was
+absent until 2026-08-14 because hard rule 9 forbids writing a result before the
+measurement exists and none did. Every figure in it is read from a measurement
+already in `docs/`. Do not add one that is not, and do not add a placeholder for
+one that is coming.
 
 **Media never resolves to a source file directly.** A `source_ref` names footage
 and is not always a manifest key: a `--range` fetch produces `01@600-end`, a
@@ -195,7 +201,7 @@ Write tests alongside the code that produces numbers, not afterward.
 10. Stroke classifier including the facing-away left/right swap
 11. Routes, auth, RLS
 
-The original target was 60 to 80. **816 as of 2026-08-14**, 412 at the Phase 2a close, and the target is
+The original target was 60 to 80. **829 as of 2026-08-14**, 412 at the Phase 2a close, and the target is
 retired rather than restated: it was a floor for "enough tests exist", and items
 3, 6, 8 and 9 turned out to need many small cases each rather than one. Do not
 read the count as progress. `pytest -q` output goes in the README at Phase 6.

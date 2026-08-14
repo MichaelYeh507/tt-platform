@@ -192,29 +192,58 @@ And the misses point the same way. For the 67 unmatched **starts**, the nearest
 production is earlier than the label on every source, at a median of -37 frames
 on 01, -33 on 03, -44 on 301 and -47 on 301@1200-1800.
 
-Two numbers already in `PROJECT-STATE.md`, both written before this ran, sit
-exactly on top of these.
+**Those medians are censored, and the correction matters.** A matched offset only
+exists inside the tolerance, so the ±30 window clips the distribution and pulls
+the conditional median toward zero. Pairing the same boundaries at a 250 frame
+window, which censors nothing, gives the **uncensored** displacement:
 
-**The start.** The protocol marks a start at the racket contact that serves the
-ball into play. When that choice was settled on 2026-08-13, the failure mode
-being guarded against was named as *"a median near -18 at 50 fps, the flight
-time of a legal toss"*. The matched start offsets on the sources other than 01
-are -18, -16 and -22.5. The segmenter opens its span about a toss earlier than
-the protocol's start.
+| Kind | Censored median, matched pairs | Uncensored median, nearest production |
+|---|---|---|
+| start | -18.0 (n=33) | **-31.0** (n=93) |
+| end | +15.0 (n=60) | **+19.0** (n=93) |
 
-**The end.** The TTHQ agreement check found our ends sitting a median **15 frames
-earlier** than TTHQ's, and read that as TTHQ marking where the ball goes dead
-while this project marks the last contact. The segmenter's ends sit a median
-**+15 frames** later than ours, with an interval of 12 to 16. The segmenter is
-landing on TTHQ's convention, on 60 pairs, having been told about neither.
+Reproducible from `scripts/annotation_agreement.py`.
 
-**What this is not.** Nothing here shows the segmenter triggers on the toss
-specifically, or that it has any notion of the ball going dead. Two quantities
-agreeing to within a frame or two is consistency, not mechanism, and the
-segmenter's four vetoes are about ball motion rather than about either event. The
-claim is the weaker one: **the boundary offsets are the size of the definitional
-gap between "the ball is in flight" and "the racket makes contact", in both
-directions**, and that gap was measured and written down before this run.
+**A correction to what this section first claimed.** When the start protocol was
+settled on 2026-08-13 the failure mode being guarded against was named as *"a
+median near -18 at 50 fps, the flight time of a legal toss"*, and this document
+first put the matched start offsets of -18, -16 and -22.5 next to it and called
+it consistency. **That leaned on the censored statistic.** Uncensored the start
+displacement is -31 frames, not -18, so the agreement with a toss flight time is
+materially weaker than first written and is withdrawn as a reading. What survives
+is the direction and the fact of a systematic displacement, not its size matching
+a particular physical event.
+
+**The end result is stronger than first written, and is now measured directly
+rather than inferred.** This document originally reasoned transitively: our ends
+sit 15 frames before TTHQ's, the segmenter's sit 15 frames after ours, therefore
+the segmenter is near TTHQ. Comparing the two directly, on footage neither our
+protocol nor our labeling can influence, gives **+2.0 frames** pooled, and +2 on
+both 01 and 10. See the three way comparison below.
+
+**And there is a prediction on record that the uncensored number fails.** On
+2026-08-13, while the start protocol was being settled, this project measured the
+segmenter's starts as running early by **a median 17.5 frames against TTHQ's
+strike based `Begin`**, and wrote that labeling at the strike "produces an offset
+near 17.5". That measurement was made on the **head clips**, which are rally
+segmentation's development set and the exact frames Phase 3 was forbidden to
+label. Past them the same quantity is **31 frames**, measured directly against
+TTHQ on footage outside the heads.
+
+**So the start displacement roughly doubles off the development set.** 17.5
+frames on the footage the segmenter's thresholds were chosen on, about 31 past
+it. That is what a development set does, and it is the reason
+`src/api/services/labeling.py` refuses to let a label be written inside one. The
+comparison is thin on the evaluation side, n=11, and the two measurements use
+different footage by construction, so this is a gap worth recording rather than a
+figure worth quoting.
+
+**What this is not.** Nothing here shows the segmenter has any notion of a toss
+or of the ball going dead. Its four vetoes are about ball motion, and at 31
+frames the start displacement is not the flight time of a toss anyway. The claim
+is the weaker one: **the boundary offsets are systematic and in opposite
+directions at the two ends of a rally**, and on ends the segmenter agrees with an
+independent human annotation.
 
 **The consequence for how recall is read.** With a start distribution centred at
 -18 against a tolerance of 30, a large share of starts falls outside by
@@ -229,49 +258,112 @@ tolerance on the observed offset would be turning the seeded threshold into the
 dial hard rule 3 exists to prevent, and the label set is frozen so the protocol
 cannot be restated against the same evidence. See the open item at the end.
 
-### 2. Source 01's starts are displaced 30 frames from every other source, and the direction is the opposite of the one predicted
+### 1a. Is the labeler the outlier or is the segmenter? Three annotations, compared pairwise
+
+Added 2026-08-14 after the run, in response to the right question: a
+displacement between two annotations says nothing on its own about which of them
+moved. Three annotations of the same footage exist and only one is a model, so
+the question is answerable. `scripts/annotation_agreement.py`, 250 frame window
+so nothing is censored, medians in frames.
+
+**Starts. The labeler is not the outlier.**
+
+| | 01 | 03 | 10 | pooled |
+|---|---|---|---|---|
+| **TTHQ minus ours** | -0.5 (n=4) | **0.0** (n=5) | 0.0 (n=3) | **0.0** (n=12), range -3 to 1 |
+| segmenter minus ours | -27 | -33 | -16 | -31 (n=93) |
+| **segmenter minus TTHQ** | -33.5 | -49.5 \* | -15 | **-31** (n=11) |
+
+Our starts agree with an independent annotation team at a median of **0.0
+frames** on every source, including 03, where our five starts land at median 0.0,
+range -1 to 0, and where start recall against the segmenter is 1 of 40. The third
+row is the one our protocol cannot influence: **the segmenter is displaced from
+TTHQ by the same amount it is displaced from us**, -31 against -31. Two humans
+working independently agree to within a frame and the model differs from both.
+
+**Ends. Our protocol is the outlier, by the design decision that made it one.**
+
+| | 01 | 03 | 10 | pooled |
+|---|---|---|---|---|
+| TTHQ minus ours | +14 | +8 | +18 | **+15** (n=12) |
+| segmenter minus ours | +20 | +16 | +18 | +19 (n=93) |
+| **segmenter minus TTHQ** | **+2** | +27 \* | **+2** | **+2** (n=11) |
+
+TTHQ and the segmenter agree with each other to **within 2 frames** on the two
+sources where the comparison is clean, and both sit about 15 frames after ours.
+Our protocol marks an end at the last contact with a racket or the table; TTHQ
+marks where the ball goes dead; the segmenter closes when motion stops. The
+latter two converge and ours is earlier than both.
+
+**So end recall of 0.600 is suppressed by a protocol choice rather than by model
+error.** That choice was deliberate, recorded in advance, and is not a defect,
+but it is now measured rather than assumed, and it means the end half of this
+measurement is closer to "does the segmenter use our definition" than to "does
+the segmenter find the end".
+
+\* **03's third row is not readable.** A 250 frame window pairs boundaries across
+03's merged spans, and its ranges run past ±150. Read 01 and 10 there. Every cell
+whose range exceeds 100 frames is flagged in the script's own output for this
+reason.
+
+**The n is small and no interval is quoted.** Twelve starts and twelve ends, in
+per source cells of 3 to 5. This is enough to say the labeling is not
+idiosyncratic and not enough to bound it. No `eval_runs` row is written and none
+should be, for the same reason the Phase 3 agreement check wrote none: 24
+boundaries is far below the seeded gate of 100.
+
+### 2. Source 01's camera cut: not supported, and a finding this document first got wrong
 
 On 2026-08-13 the labeler recorded that **video 01 cuts from a close up to the
 wide angle at the moment the serve is struck**, which is the exact frame the
 start protocol names, and predicted that 01's starts would be worse than 03's.
-Recorded before anything was run, which is why it is worth more than saying it
+Recorded before anything was run, which is why it was worth more than saying it
 afterwards.
 
-Matched start offsets, per source:
+**This section first reported the prediction as confirmed with the sign
+reversed. That was wrong, and the error was censoring again.** Matched start
+offsets put 01 at +12 frames against -16 to -22.5 everywhere else, which read as
+01 being displaced about 30 frames and being the only source displaced at all.
+Matched offsets exist only inside ±30, and 01's uncensored displacement sits near
+that edge, so the surviving pairs are a right hand slice of its distribution and
+their median is not its median.
 
-| Source | n | Median | In ms | Range |
+**Uncensored, 01 is unremarkable.** Every labeled start against its nearest
+produced start, 250 frame window:
+
+| Source | n | Median | In seconds | Inside the ±window |
 |---|---|---|---|---|
-| **01** | 14 | **+12.0** | +240 | -30 to 23 |
-| 03 | 1 | -18.0 | -600 | |
-| 10 | 7 | -16.0 | -320 | -22 to 7 |
-| 301 | 10 | -22.5 | -450 | -30 to 14 |
-| 301@1200-1800 | 1 | -22.0 | -440 | |
+| 10 | 7 | -16 | -0.32 s | 7 of 7 |
+| **01** | 22 | **-27** | **-0.54 s** | 14 of 22 |
+| 301 | 23 | -37 | -0.74 s | 10 of 23 |
+| 301@1200-1800 | 8 | -46 | -0.92 s | 1 of 8 |
+| 03 | 40 | -33 | **-1.10 s** | 1 of 40 |
 
-**01 is displaced about 30 frames from every other source, and it is the only
-source displaced at all.** The prediction named the right source and the right
-boundary kind.
+**Every source is displaced in the same direction and 01 has the second smallest
+displacement of the five.** There is no 01 specific anomaly in the starts, so the
+prediction is neither confirmed nor refuted by this measurement: 01 is ordinary
+among five sources.
 
-**It got the sign wrong, and the sign is informative.** The mechanism proposed
-was that the labeler cannot see the strike through the cut and marks the first
-frame after it, so 01's labels are late; late labels make produced minus labeled
-**more negative**. The observed displacement is **more positive**. The reading
-that fits the sign is the same camera cut acting on the other side of the
-pipeline: the detector cannot track the ball through the close up, so the
-segmenter's span cannot open until after the cut, and the **production** is late
-rather than the label.
+**And the mechanism the prediction proposed is separately not supported.** It
+said the labeler cannot see the strike through the cut and therefore marks late.
+TTHQ annotated four starts on 01 and they sit at a median **-0.5 frames** from
+ours, range -2 to 1. On the evidence available, 01's labels are not late. Four
+boundaries is thin, and it is the only independent evidence there is.
 
-Nothing here distinguishes the two with certainty, since separating them needs
-ground truth on the true contact frame and there is none. What can be said is
-that only one of the two candidate mechanisms has the observed sign.
+**The prediction as stated is untestable regardless.** It compares 01 against 03
+and 03 contributed one matched start out of 40.
 
-**And the prediction as stated cannot be tested.** It compares 01 against 03, and
-03 contributed **one** matched start out of 40. There is no 03 start distribution
-to compare against.
+**What was right about it.** 01 does have the widest matched start spread of any
+source, -30 to 23, the full width of the window. The camera cut may well make 01
+harder; nothing here shows it moved 01's starts in either direction.
 
-**The source flagged as suspect has the second best start recall**, 0.636 against
-1.000 on video 10 and 0.025 on 03, because the late production and the early
-opening partly cancel on 01 and do not cancel anywhere else. A source can be
-harder to label and score better, and this is what that looks like.
+**The lesson, since it cost two findings in one document.** A statistic
+conditioned on matching is conditioned on the tolerance, and at these
+displacements the tolerance is doing most of the conditioning. Both this finding
+and the toss flight time reading above were artifacts of reading a censored
+median as if it were the distribution's. Any future comparison of offsets across
+strata has to use the uncensored pairing, which is what
+`scripts/annotation_agreement.py` exists to make cheap.
 
 ### 3. Video 03 is where recall goes, and the cause is span length rather than detection
 
@@ -333,8 +425,37 @@ productions, **12** sit within tolerance of a labeled replay boundary. A replay 
 not a rally, so they stay false positives and precision is unchanged. The count
 is here because the 40 replay marks were collected for exactly this attribution,
 and because a segmenter with no shot change signal firing inside replays was
-recorded as expected before this ran. 12 of 383 is a small part of the over
-production; most of it is elsewhere.
+recorded as expected before this ran.
+
+**And that refutes a prediction the spec made in advance.** Spec section 16 says
+replay marks exist so that Phase 4 can report "precision and precision excluding
+replays, both with denominators", and expected replays to be **"the largest
+single cause of false positives"**, reasoning from replays being 7.6 percent of
+annotated frames against 7.5 percent for rallies. Measured:
+
+| | Numerator over denominator | Point | 95 percent Wilson |
+|---|---|---|---|
+| precision, as published | 93 / 476 | 0.1954 | 0.1623 to 0.2334 |
+| precision, excluding replays | 93 / 464 | **0.2004** | 0.1665 to 0.2392 |
+
+**Replays are 12 of 383 false positives, 3.1 percent, and removing them moves
+precision by 0.005, well inside its own interval.** Frame share did not predict
+false positive share. The over production is somewhere else: crowd shots, between
+points footage and merged spans.
+
+**One bound on that, stated because it limits the claim.** Only 20 replay spans
+were labeled, so only **40** replay boundaries exist and a one to one assignment
+can attribute at most 40 false positives to them. 12 of 383 is therefore a floor
+on the true replay contribution, not a complete accounting, and it would rise if
+the examined footage held replays the labeler did not mark.
+
+**The second figure is reported here and deliberately not written to
+`eval_runs`.** The spec asked for it in advance, which makes it a seeded metric
+rather than a post hoc one, but `claim_gates` seeds no threshold for
+`rally_boundary_precision_excluding_replays` and adding one now would be seeding
+a gate after the number exists, which hard rule 3 forbids. Whether that metric
+family should exist is a decision for whoever owns the exit conditions. Raised,
+not taken.
 
 ---
 
@@ -382,9 +503,12 @@ nothing executed the thing.
 ## Open, going into Phase 5
 
 **The measurement cannot separate finding a rally from agreeing about its
-instant, and closing that gap is a decision rather than a fix.** Starts are
-opened a median 18 frames early and ends closed 15 late, both the size of a
-definitional gap recorded in advance, and both eat into a ±30 frame tolerance.
+instant, and closing that gap is a decision rather than a fix.** Uncensored,
+starts are opened a median **31 frames** early and ends closed **19** late
+against a ±30 frame tolerance, and the three way comparison says the two halves
+have different owners: on starts the segmenter disagrees with two humans who
+agree with each other, and on ends our own protocol is the one that differs from
+both TTHQ and the segmenter.
 Three things could be done and none of them is available now: re-centring the
 tolerance would turn a seeded threshold into a dial; restating the protocol would
 need relabeling against a frozen set; seeding a second metric with an offset
@@ -408,3 +532,18 @@ largest one with no measurement attached.
 the pooled figure is weighted toward the source the segmenter handles worst. This
 is a property of where the boundaries were labeled, not of the corpus, and it is
 stated so that a reader does not take 0.465 as a per source expectation.
+
+**Whether `rally_boundary_precision_excluding_replays` should be a metric.** The
+spec asked for it in advance and it is computed above, 0.2004 against 0.1954, but
+it is not in `eval_runs` because no gate was seeded for it. Adding the gate now
+would be seeding a threshold after seeing the number. The decision belongs to
+whoever owns the exit conditions, and the honest note beside it is that the
+figure moves nothing: it sits inside the published interval.
+
+**`MIN_SPAN_FRAMES` is now harder to change, not easier.** The spec records an
+argument from physics for raising it from 10 toward 20, and says Phase 4's frozen
+labels are the precondition for deciding it. The labels exist, but the evaluation
+has now been computed and read, so any change to that parameter would be fitted
+to a measurement somebody has seen. Anyone raising it has to state in advance
+what they expect it to do, and restate or withdraw every figure computed under
+the old value.

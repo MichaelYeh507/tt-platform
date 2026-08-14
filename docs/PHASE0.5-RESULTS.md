@@ -4,6 +4,11 @@ Two investigations and a cleanup pass, run 2026-08-10 on machine **M1**
 (`RTX 4060 Laptop GPU, 8188 MiB, Windows 11`, full spec in
 `PHASE0-RESULTS.md`). Phase 1 was not started.
 
+> **Historical.** This records one phase as it was built and is not a status
+> document. Phases 0 through 4 are closed as of 2026-08-14. For current state
+> read [`PROJECT-STATE.md`](PROJECT-STATE.md), which supersedes this file
+> wherever the two disagree.
+
 ---
 
 ## Task 1: is the TTHQ train/test split recoverable

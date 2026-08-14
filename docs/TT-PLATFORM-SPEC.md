@@ -1074,7 +1074,15 @@ Time box: August window at daily intensity, hard checkpoint at semester start.
       crossings were measured too and separate nothing. The signal has to come
       from the camera, which means table keypoint detection, which is not built.
       **This bears on Phase 2b:** the 9.3x saving assumes detection runs only
-      inside rally spans and that replays are outside them
+      inside rally spans and that replays are outside them.
+      **Phase 4 put a number on the cost, 2026-08-14, and it is not the number
+      this item implies.** Over production caps `rally_boundary_precision` at
+      **0.420** before placement quality enters at all, 476 produced boundaries
+      against 200 labeled. But replays are only **12 of 383** false positives,
+      3.1 percent, so the shot change signal is worth much less against replays
+      specifically than the frame share argument in the item below predicted. The
+      over production is mostly crowd shots, between points footage and merged
+      spans
 - [x] **The Phase 4 match tolerance is seeded, 2026-08-13.** A produced boundary
       matches a labeled one when it is the same kind, within 0.6 s, assigned one
       to one nearest first. Set while `eval_runs` was empty and
@@ -1094,21 +1102,44 @@ Time box: August window at daily intensity, hard checkpoint at semester start.
       definitional difference rather than inconsistent labeling. **Nothing may
       compare this project's end offsets against a TTHQ derived figure without
       subtracting it.** Not correctable: the set is frozen and Phase 4's ground
-      truth is these labels, not TTHQ's
-- [ ] **The Phase 3 throughput exit condition does not define its denominator.**
-      "200 rally boundaries labeled at 150+/hr" does not say what counts as
-      active labeling time. Measured 2026-08-14 on the post-fix half of the
-      session: 199.1 boundaries/hr at a 2 minute idle cut, 151.8 at 5 and 138.2
-      at 10, so the condition passes or fails on a choice nobody has made.
-      Deliberately not chosen after the fact, because that is the failure hard
-      rule 3 describes. Whoever owns the exit condition owns this
-- [ ] **Replay marks exist but nothing consumes them yet.** Phase 3 labels a
-      replay span with `payload.replay = true`, excluded from the gate, so that
-      Phase 4 can report precision and precision excluding replays, both with
-      denominators. The harness that would do that is not written. Measured
-      2026-08-13: replays are 7.6 percent of annotated frames against 7.5
-      percent for rallies, so this is expected to be the largest single cause of
-      false positives
+      truth is these labels, not TTHQ's.
+      **Phase 4 measured the third side of it, 2026-08-14.** The segmenter's ends
+      were compared straight against TTHQ's, on footage this project's protocol
+      cannot influence, and the two agree to **+2 frames**. So on ends **our
+      protocol is the outlier of the three** and end recall of 0.600 is
+      suppressed by a definition rather than by model error. On starts the
+      reverse holds: our labels agree with TTHQ at a median 0.0 frames and the
+      segmenter is displaced from both by the same -31, so there the model is the
+      outlier. `scripts/annotation_agreement.py`. Still open because the choice
+      of definition, and whether the product should display it, is undecided
+- [x] **The Phase 3 throughput exit condition does not define its denominator.
+      Decided 2026-08-14 by the project owner: missed and waived.** "200 rally
+      boundaries labeled at 150+/hr" does not say what counts as active labeling
+      time. Measured on the post-fix half of the session: 199.1 boundaries/hr at
+      a 2 minute idle cut, 151.8 at 5 and 138.2 at 10. Running the whole
+      distribution rather than three samples showed the rate is a **step
+      function** turning on a single 6.0 minute gap, so the cut points were not
+      independent readings. The owner took **138.2/hr post-fix and 129.6 over all
+      200** at the plateau the distribution itself picks out, called the
+      condition missed, and waived it rather than choosing a passing cut. First
+      exit condition ever waived here; `CLAUDE.md` names it so it is not read as
+      precedent. Quote no labeling rate without its idle cut
+- [x] **Replay marks exist but nothing consumes them yet. Consumed 2026-08-14,
+      and the prediction in this item is refuted.** Phase 3 labels a replay span
+      with `payload.replay = true`, excluded from the gate, so that Phase 4 can
+      report precision and precision excluding replays, both with denominators.
+      This item expected replays to be the largest single cause of false
+      positives, reasoning from replays being 7.6 percent of annotated frames
+      against 7.5 percent for rallies. **Measured: 12 of 383 false positives sit
+      on a labeled replay boundary, 3.1 percent.** Precision excluding them is
+      93/464 = 0.2004 [0.1665, 0.2392] against 0.1954 as published, a move of
+      0.005 that stays inside the original interval. Frame share did not predict
+      false positive share. Bound worth stating: only 40 replay boundaries were
+      labeled, so at most 40 false positives could ever be attributed to them and
+      12 of 383 is a floor. The second figure is **not** in `eval_runs`, because
+      `claim_gates` seeds no threshold for it and adding one after the number
+      exists is what hard rule 3 forbids; whether that metric family should exist
+      is an open decision recorded in `PHASE4-RESULTS.md`
 - [ ] **`MIN_SPAN_FRAMES` is 10 and an argument from physics puts it near 20.**
       Ten frames is the flight time between the two bounces of a serve; a serve
       from strike to the receiver's side is closer to twenty, and every
@@ -1119,7 +1150,13 @@ Time box: August window at daily intensity, hard checkpoint at semester start.
       because the reason it came up is that
       those spans were seen, and a parameter changed after seeing what it
       removes is fitted to this footage whatever the argument for it sounds
-      like. Phase 4 has frozen labels and can decide it
+      like.
+      **Phase 4 ran on 2026-08-14 without touching it, and deciding it is now
+      harder rather than easier.** The frozen labels were the stated
+      precondition, but the evaluation has since been computed and read, so a
+      change to this parameter now would be fitted to a measurement somebody has
+      seen. Anyone raising it has to say in advance what they expect it to do and
+      restate or withdraw every figure computed under the old value
 - [ ] **Uplift's heights on broadcast footage are far worse than on synthetic
       trajectories, and `CONTACT_TOLERANCE_M` is where that shows up.** The
       entry above records the guard's cost as measured headroom of 15.8 mm on

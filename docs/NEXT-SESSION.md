@@ -4,8 +4,8 @@ Copy everything below the line into a fresh session. Delete this file when the
 phase closes; it describes one moment and will go stale like every other status
 document in this repo.
 
-Rewritten 2026-08-14 when Phase 4 closed. The version it replaces described a
-world with an empty `eval_runs` and no harness.
+Rewritten 2026-08-14 when Phase 4 closed and the README was written. The version
+it replaces described a world with an empty `eval_runs` and no harness.
 
 ---
 
@@ -31,10 +31,10 @@ found serving twelve hour old code under the system interpreter with no
 WHERE IT STANDS
 
 Phases 0, 0.5, 1, 2a, 3, 2b and 4 are all closed. **Phase 5 is next and none of
-it exists** beyond /dashboard/label. 816 tests pass, 0 failed, 0 skipped.
+it exists** beyond /dashboard/label. 829 tests pass, 0 failed, 0 skipped.
 
-**Phase 4 closed 2026-08-14 and this project now has rates.** `eval_runs` holds
-54 rows where it held zero.
+Phase 4 closed 2026-08-14 and produced the first rates in the project.
+`eval_runs` holds 54 rows where it held zero.
 
 | Metric | Value | 95 percent interval | n |
 |---|---|---|---|
@@ -46,22 +46,42 @@ Both seeded gates ask for 100 and both denominators clear it. The evaluation
 frame set is frozen at 78,953 frames over the five examined extents, digest
 e3a56baa...9b33, and the database digest agrees with src/eval/frame_set.py.
 
-THREE THINGS THAT CONSTRAIN HOW THOSE NUMBERS MAY BE QUOTED
+A root README now exists, written 2026-08-14. It was absent until then because
+hard rule 9 forbids writing a result before the measurement exists, and none did.
+Every figure in it is read from a measurement already in docs/. **It is missing
+one thing on purpose: the demo GIF ENGINEERING-STANDARDS calls non-negotiable.**
+That needs a screen recording of the labeling tool, which is the only working
+product surface, and nobody has made one. Do not add a placeholder for it.
 
-1. **Recall is a joint test and cannot be split.** The segmenter opens spans a
-   median 18 frames early and closes them 15 late, and both offsets are the size
-   of a definitional gap this project recorded **before** the run: the start
-   protocol was settled against a named failure mode of "a median near -18 at 50
-   fps, the flight time of a legal toss", and the TTHQ check found our ends a
-   median 15 frames earlier than theirs by definition. So 0.465 measures whether
-   the segmenter found the rally **and** whether it agrees about the instant.
-   Never quote it as the first alone. Two numbers agreeing is consistency, not
-   mechanism, and nothing shows the segmenter triggers on a toss.
+FOUR THINGS THAT CONSTRAIN HOW THOSE NUMBERS MAY BE QUOTED
+
+1. **Recall is a joint test and cannot be split.** Uncensored, the segmenter
+   opens spans a median 31 frames early and closes them 19 late against a
+   30 frame tolerance, so about half the starts fall outside by definition
+   rather than by failure. 0.465 measures whether the segmenter found the rally
+   AND whether it agrees about the instant; never quote it as the first alone.
+
+   The two halves have different owners, measured by comparing three annotations
+   pairwise with scripts/annotation_agreement.py. On STARTS our labels agree with
+   TTHQ's independent annotation at a median 0.0 frames and the segmenter is
+   displaced from TTHQ by the same -31 it is displaced from us, so the segmenter
+   is the outlier. On ENDS TTHQ and the segmenter agree with each other to +2
+   frames and both sit about 15 after ours, so our protocol is the outlier, by
+   the deliberate choice of "last contact" over "ball goes dead". n is 11 to 12.
+
+   **Always use the uncensored pairing for anything comparative.** A matched
+   offset exists only inside the tolerance, so its median is pulled toward zero.
+   Reading the censored median as the distribution's produced two wrong findings
+   on 2026-08-14, both since withdrawn: a spurious agreement with a toss flight
+   time, and a spurious source 01 anomaly.
 
 2. **Precision is bounded at 0.420 by over production.** 476 productions against
    200 labels caps it whatever the placement, and it reached 46.5 percent of that
-   ceiling. The cap is the missing shot change signal. Improving placement cannot
-   move it.
+   ceiling. Replays are NOT the cause, against a prediction the spec made in
+   advance from their frame share: they are 12 of 383 false positives, 3.1
+   percent, and excluding them gives 0.2004 against 0.1954, inside the original
+   interval. The over production is crowd shots, between points footage and
+   merged spans.
 
 3. **Video 03 carries 40 percent of the label set and returns the worst recall**,
    0.263, with zero of its 40 rallies matched on both boundaries. The cause is
@@ -69,9 +89,15 @@ THREE THINGS THAT CONSTRAIN HOW THOSE NUMBERS MAY BE QUOTED
    produced span. The pooled figure is weighted toward the source the segmenter
    handles worst, so 0.465 is not a per source expectation.
 
+4. **The segmenter's start displacement roughly doubles off its development
+   set**, 17.5 frames against TTHQ on the head clips and about 31 past them. Any
+   future threshold work has to be validated off the development set, and there
+   is currently no third split to do that with.
+
 Per rally, 23 of 100 rallies had both boundaries found and 47 had exactly one.
-Hard rule 10 is why that is reported: a start and its end are not independent
-draws and the pooled interval overstates the evidence on its own.
+Hard rule 10 is why that is reported. Measured, four of five sources sit on
+independence and so does the pooled view, so the Wilson interval is not obviously
+overstating what it has; 03 is the exception and goes the other way.
 
 START HERE
 
@@ -90,10 +116,28 @@ gated rather than be left out.
 **The median offset row is not a proportion.** ci_method is 'order_statistic',
 numerator is null, and config.unit is 'frames'. Anything rendering eval_runs has
 to read ci_method rather than assume Wilson, or it will format 12.0 frames as
-1200 percent.
+1200 percent. Get this right first; it is ugly to find later.
 
 **Per source and per kind rows exist and every one is below the gate of 100.**
 That is the gate working. Do not surface a stratum by bypassing it.
+
+ONE DECISION PHASE 5 HAS TO MAKE
+
+Rally durations rendered in the UI are short at both ends, by definition rather
+than by error. The labeled start is the racket contact, about 0.36 s after the
+toss release the rules call "in play"; the labeled end is the last contact, about
+0.3 s before the ball goes dead, and TTHQ and the segmenter both agree with the
+later instant. So a rally as displayed is roughly 0.66 s shorter than a coach
+would describe it.
+
+**Both constants are measured and were recorded before Phase 4 ran, so using them
+in the display layer is not contaminated by it.** PROJECT-STATE already
+anticipated half of this: "The 0.36 s of toss is not lost. It is a measured
+constant, so Phase 5 can add it back if a coach facing rally duration should be
+rules correct."
+
+This is a display decision and it touches no eval_runs row. Changing what the
+product shows is legitimate; changing what the metric measures is not.
 
 DO NOT REOPEN THESE
 
@@ -108,14 +152,30 @@ landed, which helps precision and is recorded rather than hidden.
 
 The labeling throughput waiver, and the frozen label set. No second label set.
 
-THE OPEN QUESTION PHASE 4 RAISED AND DID NOT ANSWER
+MIN_SPAN_FRAMES. The spec has an argument from physics for raising it from 10
+toward 20 and said Phase 4's frozen labels were the precondition. The labels
+exist, but the evaluation has now been computed and read, so a change would be
+fitted to a measurement somebody has seen. Deciding it is harder now, not easier.
 
-The measurement cannot separate finding a rally from agreeing about its instant.
-Three routes exist and none is available unilaterally: re-centring the tolerance
-turns a seeded threshold into a dial; restating the protocol needs relabeling
-against a frozen set; a second seeded metric carrying an offset correction is
-legitimate but has to be seeded before anyone has seen what it would give, which
-is no longer true of anything now measured. **This belongs to the project owner.**
+THREE OPEN DECISIONS THAT BELONG TO THE PROJECT OWNER
+
+Whether recall should be measured against a definition corrected boundary.
+Re-centring the tolerance turns a seeded threshold into a dial; restating the
+protocol needs relabeling against a frozen set; a second seeded metric has to be
+seeded before anyone has seen what it would give, which is no longer true of
+anything now measured.
+
+Whether rally_boundary_precision_excluding_replays should exist as a metric. The
+spec asked for it in advance and it is computed, 0.2004 against 0.1954, but
+claim_gates seeds no threshold for it and adding one now would be seeding a gate
+after the number exists. It moves nothing: the figure sits inside the published
+interval.
+
+Whether to invest in a shot change signal. It is the only thing that can move
+precision's 0.420 ceiling, and it needs table keypoint detection. Per source
+counts say it is not a general fix: four sources over produce by 2.3x to 4.6x,
+but 03 UNDER produces at 0.88x because it merges rallies, and 03 dominates
+recall. Neither fix alone moves both pooled numbers much.
 
 STILL OPEN, UNCHANGED
 
@@ -126,9 +186,8 @@ largest open question with no measurement attached. Do not widen
 CONTACT_TOLERANCE_M; it is a physical bound and widening it to recover a count is
 the thing this project exists to not do.
 
-There is still no shot change signal, so the segmenter cannot tell a replay from
-live play. Two immutability triggers still read under the caller's RLS. The
-database password is unrotated by a deliberate recorded decision.
+Two immutability triggers still read under the caller's RLS. The database
+password is unrotated by a deliberate recorded decision.
 
 IF ANYTHING TOUCHES THE GPU
 
@@ -138,7 +197,9 @@ was. An unplugged run is recoverable after the fact only from the distribution
 columns: the whole distribution shifts with compute_max_ms close to
 compute_p50_ms, and a p50 near 780 ms on this machine is an unplugged run rather
 than a result. This machine also stalls, three times observed, once for 128
-seconds inside a single triplet. The cause is outside this project's code.
+seconds inside a single triplet. The cause is outside this project's code. Launch
+multi hour runs detached with Start-Process, because a run started from the
+session dies with it.
 
 The footage is not in the repo and never should be. Annotations and about 13 GB
 of video live in C:\dev\tt-platform-data; ffmpeg needs FFMPEG_DIR set; do not
@@ -149,12 +210,12 @@ TESTS
 
 Write them alongside the code. Never adjust an assertion to make a test pass:
 fix the fixture, and prove which mechanism made it pass by reverting the fix and
-watching it fail. Phase 4 ran 26 mutants and two of them found real defects
+watching it fail. Phase 4 ran 31 mutants and two of them found real defects
 rather than confirming a fix: a source guard that could never fire because the
 caller already partitioned by source, and a determinism test whose fixture
 contained no tie for the tie break to decide.
 
-One class of defect this suite is structurally unable to see, now found five
+One class of defect this suite is structurally unable to see, now found six
 times: nothing executes the thing. A column name in a query no test ran. A code
 path no test reached. A resume rule older than the rows it claimed to cover. A
 route fully tested through TestClient, which sends no CORS preflight, and
@@ -170,4 +231,5 @@ denominator and a Wilson interval or the gated shape. Never invent a metric.
 Never echo a secret, including in commit messages. Give me a one line commit
 message plus the staging command and I run the commit myself. Raise rather than
 silently do, and push back on weak reasoning: several confident calls in this
-project were wrong and were caught by measuring rather than by reasoning.
+project were wrong and were caught by measuring rather than by reasoning,
+including two in the Phase 4 write up that had to be withdrawn the same day.

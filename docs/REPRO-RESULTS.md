@@ -6,6 +6,11 @@ the per triplet wall clock goes. Measured 2026-08-10 on machine **M1**
 
 Phase 1 was not started. No Supabase, no database, no API, no frontend.
 
+> **Historical.** This records one phase as it was built and is not a status
+> document. Phases 0 through 4 are closed as of 2026-08-14. For current state
+> read [`PROJECT-STATE.md`](PROJECT-STATE.md), which supersedes this file
+> wherever the two disagree.
+
 Section 3 was added later, after the profile in section 2 was acted on. Sections
 1 and 2 are the original measurements and are unchanged.
 

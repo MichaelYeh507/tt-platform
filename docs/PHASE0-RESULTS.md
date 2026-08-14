@@ -2,6 +2,11 @@
 
 Go/no-go gate per `SETUP-GUIDE.md` Step 0. Measured 2026-08-10.
 
+> **Historical.** This records one phase as it was built and is not a status
+> document. Phases 0 through 4 are closed as of 2026-08-14. For current state
+> read [`PROJECT-STATE.md`](PROJECT-STATE.md), which supersedes this file
+> wherever the two disagree.
+
 **Gate verdict: PASSED.** All three checks pass and the overlay renders on one
 clip. Phase 1 may begin.
 
