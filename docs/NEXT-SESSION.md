@@ -38,27 +38,55 @@ and a delete were each refused by the trigger and the count re-read.
 src/eval/harness.py does not exist, and claim_gates is seeded with 5 rows and
 must not be edited.
 
-Two of Phase 3's three exit conditions are met outright. The third is open and it
-is a judgement rather than more work: see THE ONE THING NOT SETTLED below.
+**Phase 3 is closed, 2026-08-14.** Two of its three exit conditions were met
+outright. The third, throughput, was measured as a distribution rather than
+sampled at three cut points, came out at **138.2 boundaries/hr post-fix and 129.6
+over all 200** at the plateau the data itself picks out, and was therefore
+**missed**. The project owner waived it so 2b could start. Do not reopen it: the
+set is frozen, no further work can move the figure, and the waiver and its cost
+are recorded in PROJECT-STATE.md. If you ever quote a labeling rate, quote the
+11 second median between marks, which needs no idle cut, or attach the cut.
 
 START HERE
 
-1. The throughput exit condition needs a decision from the project owner, not a
-   query. "200 rally boundaries labeled at 150+/hr" never says what counts as
-   active labeling time. Post-fix measurement gives 199.1 boundaries/hr at a 2
-   minute idle cut, 151.8 at 5 and 138.2 at 10. Do not pick the cut that passes:
-   choosing it after seeing the three numbers is exactly the failure hard rule 3
-   describes. Ask, record the answer, and attach the cut to any figure quoted.
-
-2. Then Phase 2b, the pipeline across the labeled rally spans. This is what the
+1. Phase 2b, the pipeline across the labeled rally spans. This is what the
    9.3x saving was for and it is now unblocked, because the spans exist. Note
    the qualification already recorded: the saving assumes replays sit outside
    rally spans, and rally segmentation has no shot change signal, so it fires
    inside them.
 
-3. Then Phase 4. Two of its inputs are already fixed and must not be re-opened:
+2. Then Phase 4. Two of its inputs are already fixed and must not be re-opened:
    the match tolerance, seeded before any result existed, and the five examined
    extents that the frozen frame set has to be built from.
+
+BEFORE RUNNING ANYTHING ON THE GPU
+
+Phase 2b is the first sustained inference since 2026-08-12 and three measured
+facts about this machine decide whether its numbers mean anything.
+
+Run plugged in. On battery the same work runs at 0.701 s/frame against 0.267 on
+AC, a uniform 2.8x entirely in the GPU, and nothing in a job row records which
+it was. A `power_source` column was proposed and declined, so the control is a
+habit. What makes it recoverable after the fact is the distribution columns: an
+unplugged run shows the whole distribution shifted with `compute_max_ms` close to
+`compute_p50_ms`, and a p50 near 780 ms on this machine is an unplugged run
+rather than a result.
+
+This machine also stalls, three times observed, once for 128 seconds inside a
+single triplet and once turning a 90 second job into over two hours. The cause is
+outside this project's code and is not established. It is why `compute_s` is
+never the throughput figure on its own: `compute_p50_ms`, `compute_p95_ms` and
+`compute_max_ms` exist so a stall reads as a max far above the median and a
+throttle reads as the whole distribution moving.
+
+The footage is not in the repo and never should be. Annotations and about 13 GB
+of video live in C:\dev\tt-platform-data; ffmpeg needs FFMPEG_DIR set; do not
+delete the _full.mp4 archives, because every range was cut from them locally and
+re-fetching ranges from the network failed repeatedly.
+
+Budget: detection over every frame of the corpus is 24.3 GPU hours, against 2.6
+restricted to labeled rally spans. That 9.3x is the whole reason 2b sits after
+Phase 3.
 
 WHAT PHASE 4 INHERITS, ALREADY DECIDED
 

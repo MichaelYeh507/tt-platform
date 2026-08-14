@@ -130,13 +130,21 @@ grants everything.
 
 Do not start a phase before the previous exit condition holds.
 
+**This rule has been set aside once, deliberately and by name.** Phase 3's
+throughput condition was missed at 138.2 boundaries/hr against the 150 it asks
+for, and the project owner waived it on 2026-08-14 so that Phase 2b could start.
+The set is frozen, so no further work could have lifted the figure, and nothing
+downstream reads it. The waiver is recorded in `docs/PROJECT-STATE.md` with what
+it costs. Do not treat it as a precedent for a condition that gates a
+measurement; this one gated nothing.
+
 | Phase | Exit condition | State as of 2026-08-14 |
 |---|---|---|
 | 0 unblock | Overlay renders on one clip; `video_list.txt` entries resolve | Closed |
 | 0.5 reproduction | Not in the original plan. Published PCK reproduced on the recovered TTHQ test split | Closed |
 | 1 foundation | `python fetch.py` rebuilds corpus from empty dir; a job runs end to end and writes rows | Closed |
 | 2a pipeline on one clip | One clip produces rallies, bounces in table coordinates, 3D trajectories | **Closed 2026-08-12.** Video 10 produced 4 rallies, 4 trajectories and 3 bounces through the queue |
-| 3 labeling tool | 200 rally boundaries labeled at 150+/hr, set frozen | **Two of three met, 2026-08-14.** 200 rally boundaries and 40 replay marks across 5 sources and 4 matches; set frozen 00:51:14Z and immutability proven. The rate clears 150 at a 2 and 5 minute idle cut and misses at 10, and the exit condition does not define the cut. Raise it; do not pick the passing one |
+| 3 labeling tool | 200 rally boundaries labeled at 150+/hr, set frozen | **Closed 2026-08-14, two of three met and the third waived.** 200 rally boundaries and 40 replay marks across 5 sources and 4 matches; set frozen 00:51:14Z and immutability proven. The rate is **138.2/hr post-fix, 129.6 over all 200**, at the 6.0 to 19.9 min plateau the gap distribution picks out, so the 150 was **missed**. Waived by the project owner rather than resolved by choosing a passing cut. Quote no rate from this without its idle cut |
 | 2b pipeline at volume | The same pipeline run across the labeled corpus | Not started |
 | 4 measurement | Three numbers exist in `eval_runs` with intervals | Not started |
 | 5 analytics + frontend | A stranger loads a match and sees gated analytics | Not started |

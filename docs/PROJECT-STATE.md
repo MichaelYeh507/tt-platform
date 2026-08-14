@@ -19,6 +19,13 @@ measured rather than assumed, a fourth clean source was added after the footage
 budget turned out not to reach 200 boundaries, and `fetch.py` was found to accept
 truncated downloads silently.
 
+Updated 2026-08-14: **Phase 3 closed.** The labeling throughput was re-measured
+as a distribution rather than as three cut points, which showed the rate to be a
+step function turning on a single 6.0 minute gap, and the third exit condition
+was decided by the project owner as missed and waived. `scripts/labeling_rate.py`
+makes every figure in that section reproducible where the originals came from an
+inline query.
+
 Updated again 2026-08-12, later the same day: rally segmentation built and
 measured, **Phase 2a closed** with one clip producing rallies, 3D trajectories
 and bounces as rows through the real job queue, and two findings that were not
@@ -36,11 +43,19 @@ file previously recorded as unmeasured.
 Written 2026-08-13 as a handoff. Everything below this section is the record;
 this is what a new session needs to know before reading it.
 
-**Phase 3 labeling is done except for one judgement.** 200 rally boundaries are
-labeled and the set is frozen, which is two of the three exit conditions. The
-third, 150 an hour, is met at two of three idle cuts and missed at the third, and
-the exit condition does not say which cut it means. That is the open question and
-it belongs to the project owner, not to a query.
+**Phase 3 is closed, 2026-08-14, with its third exit condition missed and
+waived.** 200 rally boundaries are labeled and the set is frozen, which is two of
+the three conditions outright. The third, 150 an hour, was decided by the project
+owner on 2026-08-14 after the gap distribution was measured rather than sampled
+at three cut points: **the idle cut is the 6.0 to 19.9 minute plateau, the rate
+is 138.2 boundaries/hr post-fix and 129.6 over all 200, and the condition is
+therefore missed.** Phase 2b proceeds on an explicit waiver, recorded in the
+throughput section below with the reasoning and what it costs.
+
+The waiver rather than a passing cut, in one line: the two cuts that clear 150 do
+so by depending on a single 6.0 minute gap and on excluding the 44 boundaries
+labeled before the tool was fixed, and a pass built on those is worth less here
+than a miss recorded honestly.
 
 | | |
 |---|---|
@@ -48,7 +63,7 @@ it belongs to the project owner, not to a query.
 | Structure | 100 rally spans and 20 replay spans, every one paired. No duplicate frames, no unclosed spans, no ambiguous marks. Checked per source |
 | Sources | 5 sources across 4 distinct matches: 01, 03, 10, 301, 301@1200-1800. Spec section 11 asks for 3+ |
 | Agreement with TTHQ | starts median **0.0 frames** (range -1 to 3, n=12); ends median **-15.0** (range -26 to -4, n=12), a definitional difference |
-| Throughput | 151.8 boundaries/hr post-fix at a 5 min idle cut, 199.1 at 2 min, 138.2 at 10 min. **The exit condition does not say which** |
+| Throughput | **138.2 boundaries/hr post-fix, 129.6 over all 200**, at any idle cut in the 6.0 to 19.9 min plateau. Misses the 150 the condition asks for; waived 2026-08-14. Reproducible from `scripts/labeling_rate.py` |
 | Footage ready | 278,073 labelable frames, 11 registered videos, all with a labeling copy |
 | Worth | 288 boundaries at the pessimistic density, 356 at the optimistic |
 | Tests | 640 passing, 0 failed, 0 skipped |
@@ -62,7 +77,7 @@ path was fixed, and no frame in the frozen set carries two marks.
 **Next is Phase 2b**, running the pipeline across the labeled rally spans, then
 Phase 4. Do not start either before reading what the two post-freeze checks
 found, below: the end boundary differs from TTHQ's by definition, and the
-throughput reading depends on a choice nobody has made yet.
+throughput condition was missed rather than met.
 
 **The protocol is fixed and must not drift.** It is recorded on the label set
 itself, which is what spec section 8 asks for, and summarised in
@@ -80,10 +95,9 @@ section below for the measurement behind it and for what is not claimed about
 the value.
 
 **Still open.** Uplift's heights on real footage remain 5 to 72 cm out at
-annotated contacts, which is the largest open question going into Phase 4. And
-the throughput reading above needs an idle cut chosen by whoever owns the exit
-condition; it is deliberately not chosen here, because picking it after seeing
-the three numbers is the failure hard rule 3 describes.
+annotated contacts, which is the largest open question going into Phase 4. The
+throughput question that stood here is closed: see the waiver above and the
+measurement below.
 
 The TTHQ agreement check was held back until the freeze, on purpose, so that
 showing the labeler their offsets could not have them correct toward it. It ran
@@ -99,7 +113,7 @@ immediately after and its results are above.
 | 0.5 reproduction | Closed. PCK reproduced, preprocessing at 1.71x, failure modes characterised |
 | 1 foundation | **Closed 2026-08-11.** Both exit conditions met, below |
 | 2a pipeline on one clip | **Closed 2026-08-12.** The exit condition is met on video 10: rallies, trajectories and bounces, as rows, below |
-| 3 labeling tool | **Labeling done, set frozen 2026-08-14.** 200 rally boundaries and 40 replay marks across 5 sources and 4 matches. Two of three exit conditions met; the throughput one turns on an idle cut the condition never defines |
+| 3 labeling tool | **Closed 2026-08-14.** 200 rally boundaries and 40 replay marks across 5 sources and 4 matches, set frozen. Two of three exit conditions met; **the throughput one missed at 138.2/hr and waived by the project owner**, below |
 | 2b pipeline at volume | Not started. Deliberately after Phase 3, for the 9.3x saving, which the replay finding below now qualifies |
 
 **Phase 2 was split on 2026-08-12**, into proving the pipeline on one clip and
@@ -2242,11 +2256,82 @@ it holds at every cut and the comparison uses one threshold on both halves.
 
 **The exit condition asks for 150 an hour and does not define the denominator.**
 Post-fix labeling clears it at the 2 and 5 minute cuts and misses it at 10. This
-is raised rather than resolved: picking the cut that passes would be choosing the
-number, and it belongs to whoever owns the exit condition rather than to whoever
-ran the query. **No single throughput figure should be quoted from this**, and if
-one ever is, it needs its idle cut attached the way every rate here carries its
-denominator.
+was raised rather than resolved on 2026-08-13: picking the cut that passes would
+be choosing the number, and it belongs to whoever owns the exit condition rather
+than to whoever ran the query. **No single throughput figure should be quoted
+from this**, and if one ever is, it needs its idle cut attached the way every
+rate here carries its denominator.
+
+### The cut was decided 2026-08-14, and the distribution decided most of it
+
+The three cut points above reproduce exactly from `scripts/labeling_rate.py`,
+which exists because they were first computed by an inline query that did not
+survive the session. Running the whole distribution rather than three samples of
+it changed the shape of the question in three ways, and only the last of them was
+a judgement.
+
+**The rate is a step function and two of the three published cut points were
+never independent readings.** Active time changes only when the cut crosses an
+actual gap, so the answer is constant between consecutive gaps. Post-fix:
+
+| cut, anywhere in | active | rate |
+|---|---|---|
+| 1.6 to 2.3 min | 47.0 min | 199.1/hr |
+| 2.9 to 3.3 min | 54.5 min | 171.8/hr |
+| **3.9 to 6.0 min** | 61.7 min | **151.8/hr** |
+| **6.0 to 19.9 min** | 67.7 min | **138.2/hr** |
+| 19.9 to 23.7 min | 87.6 min | 106.8/hr |
+
+The 5 and 10 minute cuts are not two readings of a curve, they are one point on
+each of two plateaus. **The whole exit condition turns on one 6.0 minute gap**,
+the only gap separating the plateau that clears 150 from the one that misses.
+
+**The distribution has a natural break and it falls above the passing plateau.**
+Post-fix gaps over a minute, in minutes: 1.2, 1.4, 1.6, 1.6, 2.3, 2.3, 2.9, 3.3,
+3.9, 6.0, then 19.9, 23.7, 202.6. The largest ratio between consecutive gaps
+inside the working range is 6.0 to 19.9, at 3.3x. A cut placed in that break
+drops exactly the three gaps that are unambiguously the labeler having stopped,
+and it gives 138.2. The 2 minute cut sits in the dense part of the distribution
+where every extra 30 seconds moves the answer, which makes it the least stable of
+the three rather than merely the most flattering.
+
+**The condition says 200 boundaries, and 151.8 is a rate over 156 of them.** The
+post-fix split was drawn after the fact and excludes the 44 boundaries labeled
+against the broken transport. Over all 200, at the same plateaus: **129.6/hr in
+the 6.0 to 19.2 minute break, 138.6 in the 3.9 to 6.0 one**, and the literal
+reading clears 150 only at a cut of about 3.3 minutes or tighter. Reporting the
+post-fix figure alone is defensible as a statement about the fixed tool. It is
+not a statement about the condition as written, and the two were being conflated.
+
+**Decision, by the project owner, 2026-08-14: the cut is the 6.0 to 19.9 minute
+break, the rate is 138.2/hr post-fix and 129.6 over all 200, and Phase 3's third
+exit condition is therefore MISSED.** Phase 2b proceeds on an explicit waiver.
+The reasoning is that the two passing readings each depend on something that
+cannot be defended on its own, one 6.0 minute gap and a post-hoc split, and a 1.2
+percent margin resting on both is worth less than a miss recorded plainly.
+
+**What the waiver costs, recorded rather than absorbed.** A phase exit condition
+did not hold and the phase was closed anyway, which is the first time that has
+happened in this project, and the rule in CLAUDE.md that a phase does not start
+before the previous exit condition holds has been set aside once by name. Nothing
+downstream reads this number: it is not an `eval_runs` row, no `claim_gates`
+threshold governs it, and Phase 4's recall and precision do not touch it. What
+made the waiver acceptable is that the set is frozen, so no further work could
+lift the figure, and the condition was about whether scaling the corpus is
+affordable rather than about whether any measurement is sound.
+
+**The figure that answers the underlying question needs no cut at all**, and it
+is the one to quote if a single number is ever wanted: **11 seconds median
+between marks post-fix, against 19 before the tool fixes**, over 240 marks. The
+1.3x to 1.7x tool improvement holds at every cut. Both are properties of the
+distribution rather than of a threshold placed in it.
+
+**One further degree of freedom, named because it was not before.** A gap over
+the cut is dropped whole rather than truncated to the cut. Truncating would
+credit the session with time nobody spent labeling and gives 114.6/hr at a 5
+minute cut, so the convention here is the less flattering of the two. It is
+asserted in `tests/test_labeling_rate.py` and the assertion was checked by
+mutation.
 
 ### Precision needs an examined extent, and a part labeled source does not have one
 
