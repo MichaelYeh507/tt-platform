@@ -4,6 +4,9 @@ Copy everything below the line into a fresh session. Delete this file when the
 phase closes; it describes one moment and will go stale like every other status
 document in this repo.
 
+Rewritten 2026-08-14 when Phase 4 closed. The version it replaces described a
+world with an empty `eval_runs` and no harness.
+
 ---
 
 Continuing the table tennis broadcast analysis platform. Repo is at
@@ -18,7 +21,7 @@ RUN COMMANDS WITH THE VENV. `python fetch.py` against the system interpreter
 fails at the first import with ModuleNotFoundError: No module named 'psycopg',
 which reads like a missing dependency rather than the wrong interpreter. Either
 activate .\.venv\Scripts\Activate.ps1 from backend\, or call
-backend\.venv\Scripts\python.exe directly.
+backend\.venv\Scripts\python.exe directly. Most scripts also need TTHQ_ANN_DIR.
 
 AND CHECK THE RUNNING SERVER BEFORE BELIEVING A BACKEND FIX LANDED. The API was
 found serving twelve hour old code under the system interpreter with no
@@ -27,160 +30,144 @@ found serving twelve hour old code under the system interpreter with no
 
 WHERE IT STANDS
 
-Phase 3's labeling is done. The set is frozen, 2026-08-14T00:51:14Z, holding 240
-labels of which 200 are rally boundaries and 40 are replay marks, across 5
-sources and 4 distinct matches. 100 rally spans and 20 replay spans, every one
-paired, no duplicate frames, no unclosed spans, no ambiguous marks, checked per
-source. Immutability was proven rather than assumed: after freezing, an insert
-and a delete were each refused by the trigger and the count re-read.
+Phases 0, 0.5, 1, 2a, 3, 2b and 4 are all closed. **Phase 5 is next and none of
+it exists** beyond /dashboard/label. 816 tests pass, 0 failed, 0 skipped.
 
-640 tests pass, 0 failed, 0 skipped. eval_runs is empty, frame_sets is empty,
-src/eval/harness.py does not exist, and claim_gates is seeded with 5 rows and
-must not be edited.
+**Phase 4 closed 2026-08-14 and this project now has rates.** `eval_runs` holds
+54 rows where it held zero.
 
-**Phase 3 is closed, 2026-08-14.** Two of its three exit conditions were met
-outright. The third, throughput, was measured as a distribution rather than
-sampled at three cut points, came out at **138.2 boundaries/hr post-fix and 129.6
-over all 200** at the plateau the data itself picks out, and was therefore
-**missed**. The project owner waived it so 2b could start. Do not reopen it: the
-set is frozen, no further work can move the figure, and the waiver and its cost
-are recorded in PROJECT-STATE.md. If you ever quote a labeling rate, quote the
-11 second median between marks, which needs no idle cut, or attach the cut.
+| Metric | Value | 95 percent interval | n |
+|---|---|---|---|
+| rally_boundary_recall | 0.465 | 0.397 to 0.534 | 93 / 200 |
+| rally_boundary_precision | 0.195 | 0.162 to 0.233 | 93 / 476 |
+| rally_boundary_median_offset_frames | +12.0 | 8 to 15 | 93 |
+
+Both seeded gates ask for 100 and both denominators clear it. The evaluation
+frame set is frozen at 78,953 frames over the five examined extents, digest
+e3a56baa...9b33, and the database digest agrees with src/eval/frame_set.py.
+
+THREE THINGS THAT CONSTRAIN HOW THOSE NUMBERS MAY BE QUOTED
+
+1. **Recall is a joint test and cannot be split.** The segmenter opens spans a
+   median 18 frames early and closes them 15 late, and both offsets are the size
+   of a definitional gap this project recorded **before** the run: the start
+   protocol was settled against a named failure mode of "a median near -18 at 50
+   fps, the flight time of a legal toss", and the TTHQ check found our ends a
+   median 15 frames earlier than theirs by definition. So 0.465 measures whether
+   the segmenter found the rally **and** whether it agrees about the instant.
+   Never quote it as the first alone. Two numbers agreeing is consistency, not
+   mechanism, and nothing shows the segmenter triggers on a toss.
+
+2. **Precision is bounded at 0.420 by over production.** 476 productions against
+   200 labels caps it whatever the placement, and it reached 46.5 percent of that
+   ceiling. The cap is the missing shot change signal. Improving placement cannot
+   move it.
+
+3. **Video 03 carries 40 percent of the label set and returns the worst recall**,
+   0.263, with zero of its 40 rallies matched on both boundaries. The cause is
+   span length, not detection: 36 of its 40 labeled rallies sit wholly inside a
+   produced span. The pooled figure is weighted toward the source the segmenter
+   handles worst, so 0.465 is not a per source expectation.
+
+Per rally, 23 of 100 rallies had both boundaries found and 47 had exactly one.
+Hard rule 10 is why that is reported: a start and its end are not independent
+draws and the pooled interval overstates the evidence on its own.
 
 START HERE
 
-1. **Phase 2b pass one is done, 2026-08-14.** `detect` and `rally` across all
-   five examined extents: **78,943 detections over 78,948 frames in 5.89 GPU
-   hours**, against a 5.86 estimate. All on AC, p50 between 239.0 and 292.0 ms,
-   no stall. The segmenter produced **238 spans where 100 were labeled**, which
-   is a shape check and not precision; no matching, no tolerance, no `eval_runs`
-   row. Run it again with `python scripts/run_2b.py --kinds detect rally` and it
-   will skip everything, which is how you check nothing regressed.
+Phase 5: analytics and the frontend. Spec section 9 lists eleven routes and only
+/dashboard/label is built. The exit condition is that a stranger loads a match
+and sees gated analytics.
 
-   **Pass two is done too, so Phase 2b is closed.** 242 rallies, 242
-   trajectories, 167 bounces. 146 trajectories yielded no bounce, which is
-   mostly the segmenter's over production rather than uplift: spans overlapping
-   a labeled rally yield a bounce 65 of 93 times, spans that do not, 31 of 149.
-   Do not read the 60 percent as a reconstruction failure. Uplift's 5 to 72 cm
-   remains open and unmeasured at volume.
+**The gating is the point, not the charts.** Every rate the API returns comes
+from an eval_runs row with a denominator and a Wilson interval, or comes back as
+{gated: true, have: n, need: m} against claim_gates. There is no third option and
+a property test enforces it. Three of the five seeded gates have nothing behind
+them at all: bounce_placement_rate, stroke_side_accuracy and ball_detection_rate
+have no labels, so those surfaces are gated by construction and must render as
+gated rather than be left out.
 
-   **Next is Phase 4**, which is where all of this becomes numbers. Nothing in
-   `eval_runs` yet and `src/eval/harness.py` still does not exist.
+**The median offset row is not a proportion.** ci_method is 'order_statistic',
+numerator is null, and config.unit is 'frames'. Anything rendering eval_runs has
+to read ci_method rather than assume Wilson, or it will format 12.0 frames as
+1200 percent.
 
-   **That blocker is closed, 2026-08-14.** Source 301 had no table keypoints of
-   any kind and `rally.py` cannot run without a pose. Thirteen were hand labeled
-   on frame 5,870 and passed all four checks: 2.06 px median coplanar
-   reprojection and 11.56 px on the held out net tops, against TTHQ's own 1.49 to
-   2.16 and 3.17 to 5.49. `301@1200-1800` reuses them, verified by drawing them
-   onto three of its rally spans. Both files are in `backend/corpus/keypoints/`
-   with `origin=manual` and are **not** in the TTHQ archive. All five extents are
-   now calibratable, so nothing is dropped.
+**Per source and per kind rows exist and every one is below the gate of 100.**
+That is the gate working. Do not surface a stratum by bypassing it.
 
-2. Then Phase 4. Two of its inputs are already fixed and must not be re-opened:
-   the match tolerance, seeded before any result existed, and the five examined
-   extents that the frozen frame set has to be built from.
+DO NOT REOPEN THESE
 
-BEFORE RUNNING ANYTHING ON THE GPU
+The match tolerance. Seeded 2026-08-13 while eval_runs was empty and the harness
+did not exist, applied unchanged: same kind, within 0.6 s, one to one nearest
+first. Any figure recomputed under a different value has to be restated or
+withdrawn rather than quietly replaced.
 
-Phase 2b is the first sustained inference since 2026-08-12 and three measured
-facts about this machine decide whether its numbers mean anything.
+The five examined extents and the frozen frame set built from them. 301@1200-1800
+stops at frame 9,971 of 30,000 because labeling stopped when the 200th boundary
+landed, which helps precision and is recorded rather than hidden.
+
+The labeling throughput waiver, and the frozen label set. No second label set.
+
+THE OPEN QUESTION PHASE 4 RAISED AND DID NOT ANSWER
+
+The measurement cannot separate finding a rally from agreeing about its instant.
+Three routes exist and none is available unilaterally: re-centring the tolerance
+turns a seeded threshold into a dial; restating the protocol needs relabeling
+against a frozen set; a second seeded metric carrying an offset correction is
+legitimate but has to be seeded before anyone has seen what it would give, which
+is no longer true of anything now measured. **This belongs to the project owner.**
+
+STILL OPEN, UNCHANGED
+
+Uplift's heights on real broadcast footage are 5 to 72 cm out at annotated
+contacts, against 2.7 cm on synthetic input, and Phase 4 measured nothing about
+them because rally boundaries were the only labeled ground truth. It is now the
+largest open question with no measurement attached. Do not widen
+CONTACT_TOLERANCE_M; it is a physical bound and widening it to recover a count is
+the thing this project exists to not do.
+
+There is still no shot change signal, so the segmenter cannot tell a replay from
+live play. Two immutability triggers still read under the caller's RLS. The
+database password is unrotated by a deliberate recorded decision.
+
+IF ANYTHING TOUCHES THE GPU
 
 Run plugged in. On battery the same work runs at 0.701 s/frame against 0.267 on
-AC, a uniform 2.8x entirely in the GPU, and nothing in a job row records which
-it was. A `power_source` column was proposed and declined, so the control is a
-habit. What makes it recoverable after the fact is the distribution columns: an
-unplugged run shows the whole distribution shifted with `compute_max_ms` close to
-`compute_p50_ms`, and a p50 near 780 ms on this machine is an unplugged run
-rather than a result.
-
-This machine also stalls, three times observed, once for 128 seconds inside a
-single triplet and once turning a 90 second job into over two hours. The cause is
-outside this project's code and is not established. It is why `compute_s` is
-never the throughput figure on its own: `compute_p50_ms`, `compute_p95_ms` and
-`compute_max_ms` exist so a stall reads as a max far above the median and a
-throttle reads as the whole distribution moving.
+AC, a uniform 2.8x entirely in the GPU, and nothing in a job row records which it
+was. An unplugged run is recoverable after the fact only from the distribution
+columns: the whole distribution shifts with compute_max_ms close to
+compute_p50_ms, and a p50 near 780 ms on this machine is an unplugged run rather
+than a result. This machine also stalls, three times observed, once for 128
+seconds inside a single triplet. The cause is outside this project's code.
 
 The footage is not in the repo and never should be. Annotations and about 13 GB
 of video live in C:\dev\tt-platform-data; ffmpeg needs FFMPEG_DIR set; do not
 delete the _full.mp4 archives, because every range was cut from them locally and
 re-fetching ranges from the network failed repeatedly.
 
-Budget: detection over every frame of the corpus is 24.3 GPU hours, against 2.6
-restricted to labeled rally spans. That 9.3x is the whole reason 2b sits after
-Phase 3.
-
-WHAT PHASE 4 INHERITS, ALREADY DECIDED
-
-The match tolerance is seeded and fixed, not provisional. A produced boundary
-matches a labeled one when it is the same kind, within 0.6 s (30 frames at 50
-fps, 18 at 30), assigned one to one nearest first. It was set while eval_runs
-was empty and src/eval/harness.py did not exist, which is the property that
-makes it a threshold rather than a dial. The same kind clause is load bearing
-and was measured: the smallest gap between adjacent boundaries of any kind is 32
-frames, so kind blind matching at 30 is ambiguous on 4 of 43 pairs, while the
-nearest same kind neighbour is 398 frames. If it ever changes, both values and
-the reason go in PROJECT-STATE.md and prior figures are restated or withdrawn.
-
-The frozen frame set is built from five examined extents, not five whole
-sources. Four sources were labeled end to end; 301@1200-1800 stops at frame
-9,971 of 30,000 because labeling stopped the moment the 200th boundary landed.
-Precision's denominator is what the segmenter produced inside footage a human
-actually watched, and a production in unwatched footage is not a false positive.
-Ending an extent at the last mark is not neutral, it helps precision, and that
-is recorded rather than hidden.
-
-Report per source as well as per rally. Hard rule 10 already requires per rally
-because a start and its end are not independent draws. Per source is new, and
-the reason is in the next section.
-
-THREE FINDINGS THAT CONSTRAIN HOW PHASE 4 IS READ
-
-Our rally end differs from TTHQ's by a median 15 frames, n=12, range -26 to -4.
-This project marks an end at the last contact with a racket or the table; theirs
-looks like where the ball goes dead, about 0.3 s of flight later. Starts agree
-exactly, median 0.0 over n=12, which settles by measurement the decision to mark
-a start at the racket contact rather than the toss release. Nothing may compare
-this project's end offsets against a TTHQ derived figure without subtracting the
-15 frames. Not correctable and not a defect: the set is frozen, the protocol was
-fixed in advance, and Phase 4's ground truth is these labels.
-
-Source 01 cuts between a close up and the wide angle at the moment the serve is
-struck, which is the exact frame the start protocol names. 03 holds one camera.
-So 01's starts are suspected late, and the segmenter's offsets are predicted to
-be worse on 01 than on 03. That prediction is on record before anything is run,
-which is worth much more than saying it afterwards.
-
-Uplift's heights on real broadcast footage are 5 to 72 cm out at annotated
-contacts, against 2.7 cm on synthetic input. It cost 11 of 14 bounces on the
-three rallies the pipeline has produced. This is the largest open question going
-into Phase 4. Do not widen CONTACT_TOLERANCE_M; it is a physical bound and
-widening it to recover a count is the thing this project exists to not do.
-
-DO NOT BUILD THE DASHBOARD
-
-Spec section 9 lists eleven routes and only /dashboard/label is built. Phase 5
-comes after Phase 4. If a task seems to need the analytics surface, say so
-rather than absorbing Phase 5 into another phase.
-
 TESTS
 
 Write them alongside the code. Never adjust an assertion to make a test pass:
 fix the fixture, and prove which mechanism made it pass by reverting the fix and
-watching it fail. That mutation check found real things in this project and did
-so again on 2026-08-13.
+watching it fail. Phase 4 ran 26 mutants and two of them found real defects
+rather than confirming a fix: a source guard that could never fire because the
+caller already partitioned by source, and a determinism test whose fixture
+contained no tie for the tie break to decide.
 
-One class of defect this suite is structurally unable to see, found the hard
-way: TestClient calls the app directly and sends no CORS preflight, so a route
-can be fully tested and still be impossible for the browser to call. DELETE was
-in that state for the whole of the labeling build. If a capability is reached
-through the product rather than through pytest, exercise it that way at least
-once.
+One class of defect this suite is structurally unable to see, now found five
+times: nothing executes the thing. A column name in a query no test ran. A code
+path no test reached. A resume rule older than the rows it claimed to cover. A
+route fully tested through TestClient, which sends no CORS preflight, and
+therefore impossible for a browser to call. And generate_series(%s, %s), which
+raises AmbiguousFunction because psycopg sends a small int as int2, caught only
+because a test executed the statement. If a capability is reached through the
+product rather than through pytest, exercise it that way at least once.
 
 RULES IN PLAY
 
 No number in any document before it is measured, and no rate without a
-denominator. Never invent a metric. Never echo a secret, including in commit
-messages. Give me a one line commit message plus the staging command and I run
-the commit myself. Raise rather than silently do, and push back on weak
-reasoning: several confident calls in this project were wrong and were caught by
-measuring rather than by reasoning.
+denominator and a Wilson interval or the gated shape. Never invent a metric.
+Never echo a secret, including in commit messages. Give me a one line commit
+message plus the staging command and I run the commit myself. Raise rather than
+silently do, and push back on weak reasoning: several confident calls in this
+project were wrong and were caught by measuring rather than by reasoning.

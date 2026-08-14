@@ -145,8 +145,8 @@ measurement; this one gated nothing.
 | 1 foundation | `python fetch.py` rebuilds corpus from empty dir; a job runs end to end and writes rows | Closed |
 | 2a pipeline on one clip | One clip produces rallies, bounces in table coordinates, 3D trajectories | **Closed 2026-08-12.** Video 10 produced 4 rallies, 4 trajectories and 3 bounces through the queue |
 | 3 labeling tool | 200 rally boundaries labeled at 150+/hr, set frozen | **Closed 2026-08-14, two of three met and the third waived.** 200 rally boundaries and 40 replay marks across 5 sources and 4 matches; set frozen 00:51:14Z and immutability proven. The rate is **138.2/hr post-fix, 129.6 over all 200**, at the 6.0 to 19.9 min plateau the gap distribution picks out, so the 150 was **missed**. Waived by the project owner rather than resolved by choosing a passing cut. Quote no rate from this without its idle cut |
-| 2b pipeline at volume | The same pipeline run across the labeled corpus | Not started |
-| 4 measurement | Three numbers exist in `eval_runs` with intervals | Not started |
+| 2b pipeline at volume | The same pipeline run across the labeled corpus | **Closed 2026-08-14.** Both passes across all five examined extents: 78,943 detections in 5.89 GPU hours, then 242 rallies, 242 trajectories, 167 bounces. Scope was the whole examined extent, not the labeled rally spans, because precision has no denominator otherwise |
+| 4 measurement | Three numbers exist in `eval_runs` with intervals | **Closed 2026-08-14.** 54 rows. Rally boundary recall **0.465** [0.397, 0.534] on 200 labeled boundaries, precision **0.195** [0.162, 0.233] on 476 produced ones, median offset **+12 frames** on 93 matched pairs. Frame set frozen at 78,953 frames. Read `PHASE4-RESULTS.md` before quoting any of it: recall is a joint test of finding the rally and agreeing about the instant, and precision is capped at 0.420 by over production |
 | 5 analytics + frontend | A stranger loads a match and sees gated analytics | Not started |
 | 6 publish | Fresh clone by a stranger runs in five minutes | Not started |
 
@@ -160,6 +160,15 @@ labeled rally spans is a 9.3x saving: 24.3 GPU hours across the corpus against
 2.6. Boundaries are labeled by a human with no GPU involved. Proving the
 pipeline needs one clip and the exit condition says so. This is a split, not a
 reorder: nothing about Phase 3 moves.
+
+**That saving does not apply to the footage Phase 4 measures, found 2026-08-14.**
+`rally_boundary_precision`'s denominator is what the segmenter produced inside
+footage a human examined, so segmentation must cover the whole examined extent;
+restricting it to labeled rally spans empties the denominator by construction and
+measures recall on input that was told where to look. 2b therefore ran over
+**78,948 frames and 5.89 GPU hours**, not 9,108 and 0.68. The saving is real and
+still applies to corpus footage that is not being evaluated. Do not quote the
+9.3x for evaluation footage.
 
 **Phase 3 before Phase 5 is deliberate.** Labeling is the only irreplaceable
 work. If asked to reorder so the frontend comes first, flag that the risk row
@@ -186,7 +195,7 @@ Write tests alongside the code that produces numbers, not afterward.
 10. Stroke classifier including the facing-away left/right swap
 11. Routes, auth, RLS
 
-The original target was 60 to 80. **640 as of 2026-08-14**, 412 at the Phase 2a close, and the target is
+The original target was 60 to 80. **816 as of 2026-08-14**, 412 at the Phase 2a close, and the target is
 retired rather than restated: it was a floor for "enough tests exist", and items
 3, 6, 8 and 9 turned out to need many small cases each rather than one. Do not
 read the count as progress. `pytest -q` output goes in the README at Phase 6.

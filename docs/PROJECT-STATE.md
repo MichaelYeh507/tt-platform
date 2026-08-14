@@ -33,6 +33,16 @@ and rally segmentation cannot run on it without them. And the keypoint selection
 would have calibrated 01's whole extent through a close-up camera, which is fixed
 and was mutation checked. See the Phase 2b section.
 
+Updated again 2026-08-14, latest: **Phase 4 closed and the first rates in this
+project exist.** `eval_runs` holds 54 rows where it held zero. Rally boundary
+recall is **0.465 on 200 labeled boundaries** and precision is **0.195 on 476
+produced ones**, both with Wilson intervals, under the tolerance seeded on
+2026-08-13. Two findings written down in advance landed on the result: the
+segmenter's starts and ends are displaced by the size of the definitional gap
+recorded before the run, and source 01's starts are displaced from every other
+source in the direction opposite to the one predicted. See the Phase 4 section
+and `PHASE4-RESULTS.md`.
+
 Updated again 2026-08-12, later the same day: rally segmentation built and
 measured, **Phase 2a closed** with one clip producing rallies, 3D trajectories
 and bounces as rows through the real job queue, and two findings that were not
@@ -47,17 +57,56 @@ file previously recorded as unmeasured.
 
 ## Resume here
 
-Written 2026-08-13 as a handoff. Everything below this section is the record;
-this is what a new session needs to know before reading it.
+Rewritten 2026-08-14 as a handoff, and again later the same day when Phase 4
+closed. Everything below this section is the record; this is what a new session
+needs to know before reading it.
 
-**Phase 3 is closed, 2026-08-14, with its third exit condition missed and
-waived.** 200 rally boundaries are labeled and the set is frozen, which is two of
-the three conditions outright. The third, 150 an hour, was decided by the project
-owner on 2026-08-14 after the gap distribution was measured rather than sampled
-at three cut points: **the idle cut is the 6.0 to 19.9 minute plateau, the rate
-is 138.2 boundaries/hr post-fix and 129.6 over all 200, and the condition is
-therefore missed.** Phase 2b proceeds on an explicit waiver, recorded in the
-throughput section below with the reasoning and what it costs.
+**Phase 4 is closed and the next thing to build is Phase 5.** Phases 0, 0.5, 1,
+2a, 3, 2b and 4 are all done. `eval_runs` holds **54 rows** where it held zero,
+and this project now has rates. Phase 4 was the checkpoint: stopping here leaves
+a defensible project, which is why it was built before the frontend.
+
+| Metric | Value | 95 percent interval | n |
+|---|---|---|---|
+| `rally_boundary_recall` | **0.465** | 0.397 to 0.534 | 93 / 200 |
+| `rally_boundary_precision` | **0.195** | 0.162 to 0.233 | 93 / 476 |
+| `rally_boundary_median_offset_frames` | **+12.0** | 8 to 15 | n = 93 |
+
+Both seeded gates ask for 100 and both denominators clear it. The offset is
+signed, produced minus labeled, and censored at the tolerance because it exists
+only for matched pairs. **Never quote any of these without its denominator**, and
+never quote the median without saying it describes the 93 that matched rather
+than the 107 that did not.
+
+**Three things about how those numbers must be read**, all in
+`PHASE4-RESULTS.md` at length.
+
+1. **It is a joint test and cannot be split.** Starts are opened a median 18
+   frames early and ends closed 15 late, both the size of a definitional gap this
+   file recorded before the run. Recall measures whether the segmenter found the
+   rally **and** whether it agrees about which instant the rally begins. 0.465 is
+   not the first alone.
+2. **Precision is bounded at 0.420 by over production**, since 476 productions
+   against 200 labels cap it whatever the placement. It reached 46.5 percent of
+   that ceiling. The cap is the missing shot change signal, not placement.
+3. **Video 03 carries 40 percent of the label set and returns the worst recall**,
+   0.263, so the pooled figure is weighted toward the source the segmenter
+   handles worst.
+
+**One open question was raised and not acted on.** Re-centring the tolerance on
+the observed offset would turn a seeded threshold into a dial; restating the
+protocol would need relabeling against a frozen set; a second seeded metric with
+an offset correction is legitimate but must be seeded before anyone has seen what
+it would give, which is no longer true of anything now measured. **This belongs
+to whoever owns the exit conditions.**
+
+**Phase 3 closed with its third exit condition missed and waived.** 200 rally
+boundaries are labeled and the set is frozen, which is two of the three
+conditions outright. The third, 150 an hour, was decided by the project owner on
+2026-08-14 after the gap distribution was measured rather than sampled at three
+cut points: **the idle cut is the 6.0 to 19.9 minute plateau, the rate is 138.2
+boundaries/hr post-fix and 129.6 over all 200, and the condition is therefore
+missed.** The waiver is recorded in the throughput section below.
 
 The waiver rather than a passing cut, in one line: the two cuts that clear 150 do
 so by depending on a single 6.0 minute gap and on excluding the 44 boundaries
@@ -73,24 +122,48 @@ than a miss recorded honestly.
 | Throughput | **138.2 boundaries/hr post-fix, 129.6 over all 200**, at any idle cut in the 6.0 to 19.9 min plateau. Misses the 150 the condition asks for; waived 2026-08-14. Reproducible from `scripts/labeling_rate.py` |
 | Footage ready | 278,073 labelable frames, 11 registered videos, all with a labeling copy |
 | Worth | 288 boundaries at the pessimistic density, 356 at the optimistic |
-| Tests | **728 passing, 0 failed, 0 skipped** |
-| `eval_runs` rows | 0. Phase 4 has not begun and no rate exists anywhere |
+| Tests | **816 passing, 0 failed, 0 skipped**, 2026-08-14 after Phase 4 |
+| `eval_runs` rows | **54**, written 2026-08-14. Three metrics across the pooled view, five sources, two kinds and ten source by kind cells |
+| Evaluation frame set | `Phase 4 rally boundaries, five examined extents`, **78,953 frames**, frozen 2026-08-14T20:14:07Z, digest `e3a56baa...9b33` |
 
 **The set is frozen, so there is no labeling to resume.** A second set would not
 be an append and must not be created to work around that. The frame 11249
 duplicate this file used to flag is gone, removed by the labeler once the delete
 path was fixed, and no frame in the frozen set carries two marks.
 
-**Next is Phase 2b**, then Phase 4. Do not start either before reading what the
-two post-freeze checks found, below: the end boundary differs from TTHQ's by
-definition, and the throughput condition was missed rather than met.
+**What Phase 2b produced, and what it is not.** 78,943 detections over the five
+examined extents in 5.89 GPU hours, then 242 rallies, 242 trajectories and 167
+bounces. The segmenter produced **238 spans where 100 were labeled**. That is a
+shape check: no matching, no tolerance, no frozen frame set, no `eval_runs` row.
+Do not quote it as precision.
 
-**2b is not "the pipeline across the labeled rally spans".** That was the plan
-until 2026-08-14 and it does not survive contact with what Phase 4 measures:
-precision needs the segmenter run over the whole examined extent, which is 78,948
-frames and **5.86 GPU hours**, not 9,108 frames and 0.68. See the Phase 2b
-section for that and for the two blockers found with it, one fixed and one
-needing 13 clicks on source 301.
+| | |
+|---|---|
+| Produced spans | **238** across the five extents, against **100** labeled |
+| Bounce yield, overlapping a labeled rally | 65 of 93 trajectories |
+| Bounce yield, not overlapping | 31 of 149 |
+| Detection cost | 78,948 frames, 5.89 GPU hours, p50 239.0 to 292.0 ms, all on AC |
+
+**146 of 242 trajectories yielded no bounce and that is mostly segmentation, not
+uplift.** The 70 percent against 21 percent split above is why: a crowd shot has
+no contact to find. The 28 of 93 overlapping spans that yielded nothing are where
+the uplift question lives, and nothing here separates "heights too far out" from
+"the span overlaps a rally but is mostly not it".
+
+**The three findings written down before Phase 4 ran, and what the run did to
+each.** All three are recorded below at length and none was edited afterwards.
+
+| Written in advance | What Phase 4 measured |
+|---|---|
+| Our end differs from TTHQ's by a median 15 frames, by definition | **Landed.** The segmenter's ends sit a median **+15 frames** later than ours, interval 12 to 16 on 60 pairs, which is TTHQ's convention arrived at independently |
+| Source 01 cuts cameras on the serve, so its starts are suspected late and its offsets should be worse than 03's | **Right source, right boundary kind, opposite sign.** 01's starts are displaced about 30 frames from every other source and are the only ones displaced, but positively rather than negatively. The comparison against 03 as stated is untestable: 03 returned **one** matched start out of 40 |
+| Uplift's heights are 5 to 72 cm out at annotated contacts | **Untouched.** Phase 4 measured rally boundaries only, which are the sole labeled ground truth. Still the largest open question, now the largest with no measurement attached |
+
+A fourth quantity, recorded on 2026-08-13 as the failure mode the start protocol
+was guarding against, also landed: *"a median near -18 at 50 fps, the flight time
+of a legal toss"*. The segmenter's matched start offsets are **-18, -16 and
+-22.5** on the sources other than 01. That is consistency between two numbers,
+not a demonstrated mechanism, and it is written up as the weaker claim.
 
 **The protocol is fixed and must not drift.** It is recorded on the label set
 itself, which is what spec section 8 asks for, and summarised in
@@ -100,17 +173,23 @@ racket or the table; a **replay is not a rally** and is marked with `R` so it
 never reaches the gate; a **service let is a rally** and is marked with `N`,
 which does count; ambiguity is flagged with `A` rather than guessed.
 
-**The Phase 4 match tolerance is seeded, 2026-08-13, before any result existed.**
-Same kind, within 0.6 s, assigned one to one. `eval_runs` was empty and
-`src/eval/harness.py` did not exist when it was set, which is the property that
-makes it a seeded threshold rather than a dial. Fixed, not provisional; see the
-section below for the measurement behind it and for what is not claimed about
-the value.
+**The Phase 4 match tolerance was seeded 2026-08-13, before any result existed,
+and was used unchanged.** Same kind, within 0.6 s, assigned one to one. That is
+30 frames on the four 50 fps sources and 18 on video 03. `eval_runs` was empty
+and `src/eval/harness.py` did not exist when it was set, which is the property
+that made it a seeded threshold rather than a dial. It has now been applied and
+is still not to be revisited: any figure recomputed under a different value has
+to be restated or withdrawn rather than quietly replaced.
 
-**Still open.** Uplift's heights on real footage remain 5 to 72 cm out at
-annotated contacts, which is the largest open question going into Phase 4. The
-throughput question that stood here is closed: see the waiver above and the
-measurement below.
+**Still open, going into Phase 5.** Uplift's heights on real footage remain 5 to
+72 cm out at annotated contacts, unmeasured at volume, and it is the largest open
+question. There is still **no shot change signal**, so the segmenter cannot tell
+a replay from live play; Phase 4 put a number on what that costs, since precision
+is bounded at 0.420 by over production alone. Two immutability triggers still
+read under the caller's RLS. The database password is unrotated by a deliberate
+recorded decision. The throughput question is closed by the waiver above, and the
+question of whether recall should be measured against a definition corrected
+boundary is open and belongs to the project owner.
 
 The TTHQ agreement check was held back until the freeze, on purpose, so that
 showing the labeler their offsets could not have them correct toward it. It ran
@@ -128,6 +207,7 @@ immediately after and its results are above.
 | 2a pipeline on one clip | **Closed 2026-08-12.** The exit condition is met on video 10: rallies, trajectories and bounces, as rows, below |
 | 3 labeling tool | **Closed 2026-08-14.** 200 rally boundaries and 40 replay marks across 5 sources and 4 matches, set frozen. Two of three exit conditions met; **the throughput one missed at 138.2/hr and waived by the project owner**, below |
 | 2b pipeline at volume | **Closed 2026-08-14.** Both passes ran across all five examined extents: 78,943 detections in 5.89 GPU hours, then 242 rallies, 242 trajectories and 167 bounces. The 9.3x saving does **not** apply to Phase 4's footage, for the reason in the Phase 2b section |
+| 4 measurement | **Closed 2026-08-14.** Three numbers exist in `eval_runs` with intervals: recall 0.465 [0.397, 0.534] on 200 boundaries, precision 0.195 [0.162, 0.233] on 476 productions, median offset +12 frames on 93 matched pairs. 54 rows against a frozen 78,953 frame set |
 
 **Phase 2 was split on 2026-08-12**, into proving the pipeline on one clip and
 running it at volume once boundaries are labeled. Rallies are 10.7 percent of
@@ -237,10 +317,33 @@ turning every RLS assertion vacuous.
 
 ## Tests
 
-**728 collected. 728 passed, 0 failed, 0 skipped** against the scratch project
-on 2026-08-14, with `TEST_DATABASE_URL` and `TTHQ_ANN_DIR` both set and the
-torch.hub cache present. It was 212 at the Phase 1 close, **412 at the Phase
-2a close on 2026-08-12**, and 640 at the Phase 3 close. The 88 added since are
+**816 collected. 816 passed, 0 failed, 0 skipped** against the scratch project
+on 2026-08-14 after Phase 4, in 157 s. It was 212 at the Phase 1 close, **412 at
+the Phase 2a close on 2026-08-12**, 640 at the Phase 3 close and 728 at the
+Phase 2b close.
+
+**The 88 added by Phase 4** are 40 for the matching rule in
+`tests/test_harness.py`, 17 for the median and its order statistic interval, and
+31 in `tests/test_phase4.py` that execute the real SQL against the real
+migrations. **Twenty six mutants, every one caught**, and two of them found real
+defects rather than confirming a fix: a source guard in `_candidate_pairs` that
+could never fire because the caller already partitions by source, and a
+determinism test whose fixture contained no tie for the tie break to decide. A
+third defect was caught by the database tests before the run reached main:
+`generate_series(%s, %s)` raises `AmbiguousFunction`, because psycopg sends a
+small Python int as `int2` and there is no smallint overload. Every frame number
+here fits in a smallint, so it would have failed on every input. See
+`PHASE4-RESULTS.md`.
+
+One full run on 2026-08-14 reported 1 failed and 6 errors in
+`test_api_routes.py`, all `OperationalError: server closed the connection`. The
+module passes alone and the next full run was clean at 816, so it is the pooler
+closing an idle connection, which this file documents at length above, and not a
+regression.
+
+The 728 figure was measured the same way, with `TEST_DATABASE_URL` and
+`TTHQ_ANN_DIR` both set and the torch.hub cache present. The 88 added at that
+point were
 Phase 2b: **18** for the labeling rate arithmetic that the throughput waiver
 rests on, **21** for keypoint camera selection including three that pin the
 camera structure of 01, 03 and 10 against the real annotations, **14** for the
@@ -3044,6 +3147,150 @@ failed. The cost of an interruption was the partial job and never a completed
 one, including 301's 122.7 minute detect job which survived the last relaunch
 untouched. The final launch was detached with `Start-Process` rather than run as
 a child of the session, which is what stopped the teardown problem recurring.
+
+---
+
+## Phase 4: measurement, 2026-08-14
+
+`src/eval/harness.py` for the matching rule, `src/eval/median.py` for the
+order statistic interval, `src/eval/phase4.py` for the database side,
+`scripts/run_phase4.py` to run it. Full account in `PHASE4-RESULTS.md`.
+
+**Exit condition, spec section 13:** *three numbers exist in `eval_runs` with
+intervals.* **Met.** 54 rows.
+
+| Metric | Value | 95 percent interval | n | Method |
+|---|---|---|---|---|
+| `rally_boundary_recall` | **0.465** | 0.397 to 0.534 | 93 / 200 | Wilson |
+| `rally_boundary_precision` | **0.195** | 0.162 to 0.233 | 93 / 476 | Wilson |
+| `rally_boundary_median_offset_frames` | **+12.0** | 8 to 15 | 93 | order statistic |
+
+**The frame set is the five examined extents, not five whole sources.** Frozen
+2026-08-14T20:14:07Z, **78,953 frames**, digest `e3a56baa...9b33`, both endpoints
+included. `frame_set_digest` in migration 0001 and `digest_of` in
+`src/eval/frame_set.py` were both applied to this membership and agreed. It is
+the first set large enough for an ordering or collation difference between them
+to have shown, and none did.
+
+**Four produced spans were excluded by the extent rule**, all on video 10, all
+from Phase 2a jobs on 2026-08-12 inside the development head Phase 3 was
+forbidden to label. The rule excluded them, not a date filter.
+
+### Per kind, which is where the result lives
+
+| Kind | Recall | Interval | Median offset | Interval |
+|---|---|---|---|---|
+| start | **0.330** | 0.246 to 0.427 | **-18.0 frames** | -22 to 7 |
+| end | **0.600** | 0.502 to 0.691 | **+15.0 frames** | 12 to 16 |
+
+**Starts are opened early and ends closed late, both by the size of a
+definitional gap this file recorded before the run.** The start protocol was
+settled on 2026-08-13 against a named failure mode of "a median near -18 at 50
+fps, the flight time of a legal toss", and the matched start offsets on the
+sources other than 01 are -18, -16 and -22.5. The TTHQ check found our ends a
+median 15 frames earlier than theirs by definition, and the segmenter's ends sit
+a median +15 later than ours. **Two numbers agreeing is consistency, not
+mechanism**; nothing here shows the segmenter triggers on a toss or has any
+notion of the ball going dead.
+
+**So recall is a joint test of finding the rally and agreeing about the instant,
+and it cannot separate them.** With starts centred at -18 against a tolerance of
+30, a share of them falls outside by definition rather than by failure. Do not
+read 0.465 as the first alone.
+
+### Per source, and per rally
+
+| Source | Recall | Precision | Rallies with both boundaries |
+|---|---|---|---|
+| 10 | 0.929 (13/14) | 0.406 (13/32) | 6 of 7 |
+| 01 | 0.705 (31/44) | 0.267 (31/116) | 11 of 22 |
+| 301 | 0.500 (23/46) | 0.125 (23/184) | 5 of 23 |
+| 301@1200-1800 | 0.312 (5/16) | 0.068 (5/74) | 1 of 8 |
+| 03 | 0.263 (21/80) | 0.300 (21/70) | **0 of 40** |
+| **pooled** | **0.465** | **0.195** | **23 of 100** |
+
+Every per source denominator is below the seeded gate of 100, which is the gate
+working. **23 of 100 rallies had both boundaries found and 47 had exactly one**,
+which is the correlation hard rule 10 predicts and the reason the pooled
+interval overstates the evidence on its own.
+
+**Video 03 carries 40 percent of the label set and returns the worst recall**, so
+the pooled figure is weighted toward the source the segmenter handles worst. The
+cause is span length rather than detection: 36 of its 40 labeled rallies lie
+**wholly inside** a produced span, its rallies are the shortest in the corpus at
+a median 41 frames while its produced spans run 107, and one production contains
+four whole labeled rallies. It covers 62 percent of its extent against 26 percent
+labeled. This is the source whose between points footage is the table with the
+ball on it, recorded above, so a motion based veto has nothing to close a span
+on. It also carries the tightest tolerance, 18 frames rather than 30, because
+0.6 s at 30 fps is fewer frames.
+
+### Source 01's camera cut: right prediction, wrong sign
+
+01's matched start offsets are **+12.0 frames** against -16, -18, -22 and -22.5
+everywhere else, so 01 is displaced about 30 frames and is the only source
+displaced at all. The 2026-08-13 prediction named the right source and the right
+boundary kind.
+
+**The sign is the opposite of the one predicted.** The mechanism proposed was
+that the labeler cannot see the strike through the cut and marks late, which
+makes produced minus labeled more negative. The observed displacement is
+positive. The reading that fits the sign is the same cut acting on the other side
+of the pipeline: the detector cannot track the ball through the close up, so the
+production opens late rather than the label. Separating the two needs ground
+truth on the true contact frame and there is none.
+
+**The prediction as stated cannot be tested at all**, because it compares 01
+against 03 and 03 returned one matched start out of 40. And the source flagged as
+suspect has the second best start recall, 0.636, because on 01 the late
+production and the early opening partly cancel.
+
+### What the misses are
+
+Of the 107 labeled boundaries that matched nothing: **0** lost a production
+within tolerance to another label, 63 have a same kind production within twice
+the tolerance, 44 beyond that, and **0** have no same kind production anywhere in
+their source. Nearest distance runs from 19 frames to 329 with a median of 45.
+**Almost none of these is a rally the segmenter did not see.**
+
+**The seeded rule cost nothing.** Greedy nearest first made 93 pairs and a
+maximum cardinality assignment under the same tolerance also makes 93. The two
+were computed separately so the run could say so rather than assume it.
+
+**Precision is bounded at 0.420 by over production**, since 476 productions
+against 200 labels cap it whatever the placement, and it reached 46.5 percent of
+that ceiling. Of the 383 unmatched productions, **12** sit on a labeled replay
+boundary. A replay is not a rally, so they stay false positives and precision is
+unchanged; the count exists because the 40 replay marks were collected for
+exactly this attribution. 12 of 383 is a small part of the over production.
+
+### Two decisions taken in the schema, recorded rather than assumed
+
+**The median offset rows are not proportions and do not claim to be.**
+`ci_method = 'order_statistic'`, a distribution free interval from the binomial
+order statistics; `numerator` null, because a median is not a count of successes;
+`denominator` the matched pair count; `config.unit = 'frames'`. Writing
+`'wilson'` beside a median would have been a lie in a column. `claim_gates` seeds
+no threshold for this metric and **none was added**, because seeding a gate after
+the number exists is what hard rule 3 forbids.
+
+**`eligible_n` is null on every row, precision included.** Precision's
+denominator does move with the model, which is the hazard the column exists for,
+but there is no fixed count of candidate boundaries: a segmenter producing fewer
+spans shrinks its own denominator. What is fixed is the footage, pinned by
+`frame_set_id`, which is frozen and digested. Writing 78,953 there would compare
+boundaries against frames through `denominator_within_eligible`. Each precision
+row's config carries `denominator_is_model_chosen` instead.
+
+### The open question this run raised and did not answer
+
+The measurement cannot separate finding a rally from agreeing about its instant.
+Three things could close that and none is available now: **re-centring the
+tolerance** turns a seeded threshold into a dial; **restating the protocol**
+needs relabeling against a frozen set; **a second seeded metric** carrying an
+offset correction is legitimate but has to be seeded before anyone has seen what
+it would give, which is no longer true of anything in this document. Raised for
+the project owner rather than acted on.
 
 ---
 
