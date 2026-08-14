@@ -91,10 +91,19 @@ than the 107 that did not.
    own protocol is the outlier and TTHQ and the segmenter agree to +2.
 2. **Precision is bounded at 0.420 by over production**, since 476 productions
    against 200 labels cap it whatever the placement. It reached 46.5 percent of
-   that ceiling. The cap is the missing shot change signal, not placement.
-3. **Video 03 carries 40 percent of the label set and returns the worst recall**,
+   that ceiling. Decomposed: **383 false positives = 276 surplus by count + 107
+   missed on placement**, so a perfect boundary definition is worth at most 2.15x
+   and **72 percent of the false positives are beyond the reach of any definition
+   change**. 256 of 383 sit in footage a human watched and marked nothing in.
+3. **The labeling is complete, checked against a number from outside this
+   measurement.** Labeled rallies cover 11.5 percent of the examined footage
+   against the 10.7 percent measured for broadcast footage on 2026-08-11. So an
+   unmatched production in unmarked footage is a real false positive rather than
+   a rally nobody wrote down. The segmenter claims 34.1 percent.
+4. **Video 03 carries 40 percent of the label set and returns the worst recall**,
    0.263, so the pooled figure is weighted toward the source the segmenter
-   handles worst.
+   handles worst. It is also the only source that **under** produces, 0.88x
+   against 2.29x to 4.62x elsewhere, so the two failure modes do not share a fix.
 
 **One open question was raised and not acted on.** Re-centring the tolerance on
 the observed offset would turn a seeded threshold into a dial; restating the
@@ -125,7 +134,7 @@ than a miss recorded honestly.
 | Throughput | **138.2 boundaries/hr post-fix, 129.6 over all 200**, at any idle cut in the 6.0 to 19.9 min plateau. Misses the 150 the condition asks for; waived 2026-08-14. Reproducible from `scripts/labeling_rate.py` |
 | Footage ready | 278,073 labelable frames, 11 registered videos, all with a labeling copy |
 | Worth | 288 boundaries at the pessimistic density, 356 at the optimistic |
-| Tests | **829 passing, 0 failed, 0 skipped**, 2026-08-14 after Phase 4 |
+| Tests | **840 passing, 0 failed, 0 skipped**, 2026-08-14 after Phase 4 |
 | `eval_runs` rows | **54**, written 2026-08-14. Three metrics across the pooled view, five sources, two kinds and ten source by kind cells |
 | Evaluation frame set | `Phase 4 rally boundaries, five examined extents`, **78,953 frames**, frozen 2026-08-14T20:14:07Z, digest `e3a56baa...9b33` |
 
@@ -324,15 +333,16 @@ turning every RLS assertion vacuous.
 
 ## Tests
 
-**829 collected. 829 passed, 0 failed, 0 skipped** against the scratch project
-on 2026-08-14 after Phase 4, in 158 s. It was 212 at the Phase 1 close, **412 at
+**840 collected. 840 passed, 0 failed, 0 skipped** against the scratch project
+on 2026-08-14 after Phase 4, in 241 s. It was 212 at the Phase 1 close, **412 at
 the Phase 2a close on 2026-08-12**, 640 at the Phase 3 close and 728 at the
 Phase 2b close.
 
-**The 101 added by Phase 4** are 40 for the matching rule in
+**The 112 added by Phase 4** are 40 for the matching rule in
 `tests/test_harness.py`, 17 for the median and its order statistic interval, and
-31 in `tests/test_phase4.py` that execute the real SQL against the real
-migrations, and 13 for the three way annotation comparison. **Thirty one mutants, every one caught**, and two of them found real
+42 in `tests/test_phase4.py` that execute the real SQL against the real
+migrations, and 13 for the three way annotation comparison. **Thirty eight
+mutants, every one caught**, and two of them found real
 defects rather than confirming a fix: a source guard in `_candidate_pairs` that
 could never fire because the caller already partitions by source, and a
 determinism test whose fixture contained no tie for the tie break to decide. A
@@ -344,7 +354,7 @@ here fits in a smallint, so it would have failed on every input. See
 
 One full run on 2026-08-14 reported 1 failed and 6 errors in
 `test_api_routes.py`, all `OperationalError: server closed the connection`. The
-module passes alone and the next full run was clean at 816, so it is the pooler
+module passes alone and the next full run was clean, so it is the pooler
 closing an idle connection, which this file documents at length above, and not a
 regression.
 
@@ -3295,6 +3305,51 @@ their source. Nearest distance runs from 19 frames to 329 with a median of 45.
 **The seeded rule cost nothing.** Greedy nearest first made 93 pairs and a
 maximum cardinality assignment under the same tolerance also makes 93. The two
 were computed separately so the run could say so rather than assume it.
+
+### What the false positives are made of
+
+Every produced boundary that matched nothing is one of exactly two things, and
+the split decides what could ever fix it.
+
+```
+476 produced - 200 labeled = 276  surplus, no labeled counterpart to match
+200 labeled  -  93 matched = 107  missed on placement
+                             383  false positives
+```
+
+| | n | Precision | 95 percent Wilson |
+|---|---|---|---|
+| achieved | 93 / 476 | **0.1954** | 0.1623 to 0.2334 |
+| ceiling, every labeled boundary matched | 200 / 476 | **0.4202** | 0.3766 to 0.4650 |
+
+**A perfect boundary definition is worth at most 2.15x and lands at 0.420.** That
+is the entire headroom available to placement work, redefinition or offset
+correction combined. **72 percent of the false positives cannot be recovered by
+any of it.** `surplus` is signed and video 03 is negative, 70 produced against 80
+labeled, because its failure is merging rather than invention.
+
+By what footage they sit in, using span overlap rather than the tolerance: **93
+on a labeled rally, 34 on a labeled replay, 256 on neither.** 128 of 238 produced
+spans, 53.8 percent, overlap nothing a human marked, covering 8,321 frames.
+
+**The check that makes those real false positives rather than a labeling gap:**
+
+| Source | Extent | Labeled | Produced | Spans labeled | Spans produced | Ratio |
+|---|---|---|---|---|---|---|
+| 01 | 22,150 | 11.2 % | 27.1 % | 22 | 58 | 2.64x |
+| 03 | 8,130 | 26.0 % | 62.0 % | 40 | 35 | **0.88x** |
+| 10 | 8,700 | 13.2 % | 24.4 % | 7 | 16 | 2.29x |
+| 301 | 30,001 | 8.0 % | 34.9 % | 23 | 92 | 4.00x |
+| 301@1200-1800 | 9,972 | 9.5 % | 33.0 % | 8 | 37 | 4.62x |
+| **total** | **78,953** | **11.5 %** | **34.1 %** | **100** | **238** | |
+
+**Labeled rallies cover 11.5 percent of the examined footage against the 10.7
+percent this file measured for broadcast footage on 2026-08-11**, independently
+and before any of this. The labeling lands within a point of an external number,
+so a production in unmarked footage is a real false positive rather than a rally
+nobody wrote down. The segmenter claims 34.1 percent, three times reality. The
+constant lives in `src/eval/phase4.py` as `RALLY_SHARE_OF_BROADCAST` with a test
+pinning it. All of this reproduces from `python scripts/run_phase4.py --dry-run`.
 
 **Precision is bounded at 0.420 by over production**, since 476 productions
 against 200 labels cap it whatever the placement, and it reached 46.5 percent of

@@ -31,7 +31,7 @@ found serving twelve hour old code under the system interpreter with no
 WHERE IT STANDS
 
 Phases 0, 0.5, 1, 2a, 3, 2b and 4 are all closed. **Phase 5 is next and none of
-it exists** beyond /dashboard/label. 829 tests pass, 0 failed, 0 skipped.
+it exists** beyond /dashboard/label. 840 tests pass, 0 failed, 0 skipped.
 
 Phase 4 closed 2026-08-14 and produced the first rates in the project.
 `eval_runs` holds 54 rows where it held zero.
@@ -75,13 +75,32 @@ FOUR THINGS THAT CONSTRAIN HOW THOSE NUMBERS MAY BE QUOTED
    on 2026-08-14, both since withdrawn: a spurious agreement with a toss flight
    time, and a spurious source 01 anomaly.
 
-2. **Precision is bounded at 0.420 by over production.** 476 productions against
-   200 labels caps it whatever the placement, and it reached 46.5 percent of that
-   ceiling. Replays are NOT the cause, against a prediction the spec made in
-   advance from their frame share: they are 12 of 383 false positives, 3.1
-   percent, and excluding them gives 0.2004 against 0.1954, inside the original
-   interval. The over production is crowd shots, between points footage and
-   merged spans.
+2. **Precision is bounded at 0.420 by over production, and the false positives
+   decompose exactly.** Every produced boundary that matched nothing is one of
+   two things:
+
+       476 produced - 200 labeled = 276  surplus, nothing to match under any
+                                         definition
+       200 labeled  -  93 matched = 107  missed on placement
+                                    383  false positives
+
+   So **a perfect boundary definition is worth at most 2.15x and lands at
+   0.420**, and **72 percent of the false positives are beyond the reach of any
+   definition change, offset correction or re-centring.** By footage: 93 sit on a
+   labeled rally, 34 on a labeled replay, 256 on neither, and 128 of 238 produced
+   spans overlap nothing a human marked.
+
+   Replays are NOT the cause, against a prediction the spec made in advance from
+   their frame share: 12 of 383 by the strict boundary test, 34 by the loose span
+   test, and excluding them gives 0.2004 against 0.1954, inside the original
+   interval.
+
+   **The labeling is complete and that was checked against an external number**,
+   which is what makes the 276 real rather than a labeling gap. Labeled rallies
+   cover 11.5 percent of the examined footage against the 10.7 percent measured
+   for broadcast footage on 2026-08-11, before any of this. The segmenter claims
+   34.1 percent. All of it reproduces from
+   `python scripts/run_phase4.py --dry-run`.
 
 3. **Video 03 carries 40 percent of the label set and returns the worst recall**,
    0.263, with zero of its 40 rallies matched on both boundaries. The cause is
@@ -172,10 +191,13 @@ after the number exists. It moves nothing: the figure sits inside the published
 interval.
 
 Whether to invest in a shot change signal. It is the only thing that can move
-precision's 0.420 ceiling, and it needs table keypoint detection. Per source
-counts say it is not a general fix: four sources over produce by 2.3x to 4.6x,
-but 03 UNDER produces at 0.88x because it merges rallies, and 03 dominates
-recall. Neither fix alone moves both pooled numbers much.
+precision's 0.420 ceiling, and it needs table keypoint detection. It is also
+where the headroom actually is: 276 of the 383 false positives are surplus
+productions that no boundary redefinition can touch. But per source counts say it
+is not a general fix: four sources over produce by 2.29x to 4.62x, while 03
+UNDER produces at 0.88x because it merges rallies, and 03 carries 40 percent of
+the label set and the worst recall. **Expect it to move precision and not recall,
+and say so before starting rather than after.**
 
 STILL OPEN, UNCHANGED
 
@@ -210,7 +232,7 @@ TESTS
 
 Write them alongside the code. Never adjust an assertion to make a test pass:
 fix the fixture, and prove which mechanism made it pass by reverting the fix and
-watching it fail. Phase 4 ran 31 mutants and two of them found real defects
+watching it fail. Phase 4 ran 38 mutants and three of them found real defects
 rather than confirming a fix: a source guard that could never fire because the
 caller already partitioned by source, and a determinism test whose fixture
 contained no tie for the tie break to decide.

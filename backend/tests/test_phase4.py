@@ -366,6 +366,153 @@ def test_the_source_strata_sum_to_the_pooled_counts(conn, corpus):
 
 
 # ---------------------------------------------------------------------------
+# What the false positives are made of
+# ---------------------------------------------------------------------------
+
+
+def test_the_false_positive_identity_always_holds(conn, corpus):
+    """surplus + placement == false positives, by construction.
+
+    The identity is the whole point: it separates the part of precision a
+    boundary definition could ever recover from the part it could not. If it
+    ever stopped holding, one of the two terms would be silently wrong and
+    nothing in a rate would show it.
+    """
+    report = build_report(load_inputs(conn))
+    a = report.anatomy
+    assert a.surplus + a.placement == len(report.matching.unmatched_produced)
+
+
+def test_the_surplus_goes_negative_when_fewer_are_produced_than_labeled(
+    conn, corpus
+):
+    """In the real corpus, video 03 produced 70 boundaries against 80 labeled.
+
+    A negative surplus means fewer productions than labels, so the precision
+    ceiling is not binding and the failure is merging rather than invention.
+    Clamping it at zero would hide the one source of five that behaves the
+    opposite way to the others, and would do it without changing any rate.
+
+    Asserted on `anatomy.surplus` itself rather than on the subtraction
+    recomputed here, because a test that redoes the arithmetic passes whatever
+    the code does with it.
+    """
+    with conn.cursor() as cur:
+        # Leave one produced span against three labeled rallies.
+        cur.execute(
+            "delete from rallies where video_id = %s or start_frame = 100",
+            (corpus["video_01"],),
+        )
+
+    report = build_report(load_inputs(conn))
+    a = report.anatomy
+    assert report.matching.n_produced < report.matching.n_labeled
+    assert a.surplus < 0
+    assert a.surplus == report.matching.n_produced - report.matching.n_labeled
+    # The identity holds either side of zero.
+    assert a.surplus + a.placement == len(report.matching.unmatched_produced)
+
+    by_ref = {c.source_ref: c for c in report.coverage}
+    assert by_ref["01"].span_ratio < 1.0
+
+
+def test_the_precision_ceiling_is_labels_over_productions(conn, corpus):
+    """Placement work cannot pass this and neither can a redefinition."""
+    report = build_report(load_inputs(conn))
+    m = report.matching
+    assert report.precision_ceiling == m.n_labeled / m.n_produced
+    assert m.n_matched / m.n_produced <= report.precision_ceiling
+
+
+def test_a_false_positive_is_attributed_to_the_footage_its_span_sits_in(conn, corpus):
+    """Overlap, not tolerance. Deliberately looser than the matching rule,
+    because the question is what footage the segmenter fired on rather than
+    whether it hit a boundary."""
+    report = build_report(load_inputs(conn))
+    a = report.anatomy
+    assert a.total == len(report.matching.unmatched_produced)
+    # The 1400-1450 span in the fixture overlaps neither a labeled rally
+    # (1100-1300, 1600-1800) nor the replay (1900-1950).
+    assert a.on_neither >= 2
+
+
+def test_a_span_overlapping_a_labeled_replay_is_attributed_to_the_replay(
+    conn, corpus
+):
+    _rally(conn, corpus["video_01"], 1905, 1945)
+    report = build_report(load_inputs(conn))
+    assert report.anatomy.on_labeled_replay == 2
+
+
+def test_spans_that_overlap_nothing_a_human_marked_are_counted(conn, corpus):
+    report = build_report(load_inputs(conn))
+    a = report.anatomy
+    assert a.spans_total == len(report.inputs.produced_spans)
+    assert 0 < a.spans_on_neither <= a.spans_total
+    assert a.frames_on_neither > 0
+
+
+# ---------------------------------------------------------------------------
+# Coverage, which is the completeness check on the labeling
+# ---------------------------------------------------------------------------
+
+
+def test_coverage_reports_every_examined_source(conn, corpus, small_extents):
+    report = build_report(load_inputs(conn))
+    assert [c.source_ref for c in report.coverage] == sorted(small_extents)
+
+
+def test_coverage_shares_are_frames_over_the_extent_not_over_the_source(
+    conn, corpus
+):
+    """Precision's denominator is the examined extent, so the completeness
+    check has to use the same denominator or the two do not describe the same
+    footage."""
+    report = build_report(load_inputs(conn))
+    for c in report.coverage:
+        first, last = phase4.EXAMINED_EXTENTS[c.source_ref]
+        assert c.extent_frames == last - first + 1
+        assert c.labeled_share == c.labeled_frames / c.extent_frames
+        assert c.produced_share == c.produced_frames / c.extent_frames
+
+
+def test_the_span_ratio_is_productions_per_labeled_rally(conn, corpus):
+    """Above 1 the source over produces, below 1 it merges.
+
+    01 has two labeled rallies and three produced spans inside the extent, so
+    1.5x. 03 has one of each, so exactly 1.0, which is the boundary the sign
+    turns on and therefore the case worth pinning.
+    """
+    report = build_report(load_inputs(conn))
+    by_ref = {c.source_ref: c for c in report.coverage}
+    assert by_ref["01"].span_ratio == 1.5
+    assert by_ref["03"].span_ratio == 1.0
+
+
+def test_a_source_with_no_labeled_rallies_reports_a_ratio_of_zero(conn, corpus):
+    """Division by the labeled count, so the empty case has to be decided.
+
+    Zero rather than an exception or an infinity: a stratum with nothing labeled
+    has no ratio to report, and the surrounding table is a description rather
+    than a rate.
+    """
+    from src.eval.phase4 import Coverage
+
+    empty = Coverage("x", 100, 0, 50, 0, 3)
+    assert empty.span_ratio == 0.0
+
+
+def test_the_external_rally_share_is_the_one_measured_before_phase_4(conn):
+    """10.7 percent, measured 2026-08-11 for the Phase 2 footage budget.
+
+    It is carried in code so the completeness check lands near a number from
+    outside this measurement rather than being compared against itself. Changing
+    it means changing this assertion, which is the moment anyone would notice.
+    """
+    assert phase4.RALLY_SHARE_OF_BROADCAST == 0.107
+
+
+# ---------------------------------------------------------------------------
 # The frame set
 # ---------------------------------------------------------------------------
 

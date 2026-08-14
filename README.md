@@ -104,7 +104,7 @@ the GPU, measured. Every throughput figure here is an on-AC figure.
 
 ### Tests
 
-**829 passing, 0 failed, 0 skipped.** Written alongside the code that produces
+**840 passing, 0 failed, 0 skipped.** Written alongside the code that produces
 numbers, not afterward.
 
 ---
@@ -130,6 +130,18 @@ dead".
 enters at all: the segmenter produced 476 boundaries where 200 were labeled.
 There is no shot change signal, so it cannot tell a replay or a crowd shot from
 live play. Building one needs table keypoint detection, which is not built.
+
+**The 383 false positives split exactly, and most of them are beyond any
+redefinition.** 276 are surplus by count, having no labeled boundary to match
+under any definition, and 107 are labeled boundaries the segmenter placed outside
+the tolerance. So fixing the boundary definition perfectly is worth 2.15x and
+lands at 0.420; **72 percent of the false positives cannot be recovered by it at
+all.** Two thirds of them sit in footage a human watched and marked nothing in.
+
+**That reading depends on the labeling being complete, so it was checked against
+a number measured before any of it.** Labeled rallies cover 11.5 % of the
+examined footage, against 10.7 % measured independently for broadcast footage
+while the compute budget was being planned. The segmenter claims 34.1 %.
 
 **Slow motion replays turned out not to be the cause, against a prediction made
 in advance.** The spec expected replays to be the largest single source of false

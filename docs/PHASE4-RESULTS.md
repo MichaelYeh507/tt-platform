@@ -39,7 +39,9 @@ recall times 200 over 476. With 476 productions against 200 labels and a one to
 one assignment, precision cannot exceed 200/476 = **0.420** whatever the
 segmenter does with placement, so 0.195 is 46.5 percent of a ceiling that over
 production sets. That ceiling is a fact about the segmenter having no shot
-change signal, recorded before this ran.
+change signal, recorded before this ran. What the ceiling is made of, and how
+much of it a better boundary definition could ever recover, is decomposed in
+"What the false positives are made of" below.
 
 ---
 
@@ -392,6 +394,102 @@ push the same way.
 
 ---
 
+## What the false positives are made of
+
+Added 2026-08-14 in answer to the obvious question: precision is 0.195, so is
+that the segmenter being wrong or the boundary definition not matching? Both, in
+a proportion that is exactly computable. Reproducible from
+`python scripts/run_phase4.py --dry-run`.
+
+### The identity
+
+Every produced boundary that matched nothing is one of exactly two things.
+
+```
+476  produced boundaries
+200  labeled boundaries
+     ----------------------------------------------------
+276    surplus by count, no labeled counterpart to match
+107    labeled boundaries missed on placement
+     ----------------------------------------------------
+383    false positives
+```
+
+`surplus + placement = false positives`, always, because
+`(produced - labeled) + (labeled - matched) = produced - matched`. It is an
+identity rather than a measurement, and it is here because the two terms have
+different remedies and only one is about where a boundary sits.
+
+| | n | Precision | 95 percent Wilson |
+|---|---|---|---|
+| achieved | 93 / 476 | **0.1954** | 0.1623 to 0.2334 |
+| ceiling, if every labeled boundary matched | 200 / 476 | **0.4202** | 0.3766 to 0.4650 |
+
+**So a perfect boundary definition is worth at most 2.15x, and lands at 0.420.**
+That is the whole headroom available to placement work, redefinition, offset
+correction or any combination of them. **72 percent of the false positives, the
+276, cannot be recovered by any of it**, because there is no labeled boundary for
+them to match.
+
+**`surplus` is signed and video 03 is negative**, 70 produced against 80 labeled.
+Its failure is merging rather than invention, so the ceiling does not bind there
+and it is the one source of five that behaves the opposite way to the others.
+
+### Where the false positives sit
+
+Attribution by span overlap, deliberately looser than the matching tolerance,
+because the question is what footage the segmenter fired on rather than whether
+it hit a boundary.
+
+| The span containing the false positive overlaps | n | Share |
+|---|---|---|
+| a labeled rally | 93 | 24.3 % |
+| a labeled replay | 34 | 8.9 % |
+| **neither** | **256** | **66.8 %** |
+
+**128 of 238 produced spans, 53.8 percent, overlap no labeled rally and no
+labeled replay**, covering 8,321 frames. A human watched that footage and marked
+nothing in it.
+
+The 34 here and the 12 in the replay attribution above answer different
+questions and neither is wrong: 12 is "within tolerance of a labeled replay
+**boundary**, one to one", the strict test that mirrors the matching rule, and 34
+is "the **span** overlaps a labeled replay at all". Neither changes precision.
+
+### The check that makes those false positives real
+
+The reading above only holds if the labeling is complete. If the labeler had
+missed rallies inside the examined extents, productions there would be counted as
+false positives for a reason that says nothing about the segmenter, and this
+whole section would be measuring the labeling instead.
+
+| Source | Extent | Labeled | Produced | Labeled spans | Produced spans | Ratio |
+|---|---|---|---|---|---|---|
+| 01 | 22,150 | 11.2 % | 27.1 % | 22 | 58 | 2.64x |
+| 03 | 8,130 | 26.0 % | 62.0 % | 40 | 35 | **0.88x** |
+| 10 | 8,700 | 13.2 % | 24.4 % | 7 | 16 | 2.29x |
+| 301 | 30,001 | 8.0 % | 34.9 % | 23 | 92 | 4.00x |
+| 301@1200-1800 | 9,972 | 9.5 % | 33.0 % | 8 | 37 | 4.62x |
+| **total** | **78,953** | **11.5 %** | **34.1 %** | **100** | **238** | |
+
+**Labeled rallies cover 11.5 percent of the examined footage, and rallies were
+measured at 10.7 percent of broadcast footage on 2026-08-11**, independently,
+while the Phase 2 footage budget was being decided and long before any of this
+existed. The labeled share lands within a point of a number from outside this
+measurement. Had the labeler missed a large share of rallies it would sit well
+below it.
+
+**The segmenter claims 34.1 percent, three times reality.** The per source ratio
+separates the two failure modes cleanly: four sources over produce by 2.29x to
+4.62x, and **03 alone under produces at 0.88x** because it merges. That is why no
+single fix moves both pooled numbers much. A shot change signal attacks over
+production, which is real on four sources and absent on the fifth, and the fifth
+is the one carrying 40 percent of the label set and the worst recall.
+
+The 10.7 percent constant lives in `src/eval/phase4.py` as
+`RALLY_SHARE_OF_BROADCAST` with a test pinning it, so the completeness check
+lands near an external number rather than being compared against itself.
+
 ## What is in `eval_runs`
 
 54 rows: three metrics across the pooled view, five sources, two kinds, and the
@@ -461,9 +559,10 @@ not taken.
 
 ## Tests
 
-`tests/test_harness.py` 40, `tests/test_median.py` 17, `tests/test_phase4.py` 31.
+`tests/test_harness.py` 40, `tests/test_median.py` 17, `tests/test_phase4.py` 42,
+`tests/test_annotation_agreement.py` 13.
 
-**Twenty six mutants, every one caught.** Each guard was reverted in turn and the
+**Thirty eight mutants, every one caught.** Each guard was reverted in turn and the
 matching test failed: the same kind clause, the source partition on both sides,
 the inclusive tolerance edge, the one to one assignment, the nearest first
 ordering, the tie break, both unmatched populations reaching their denominators,
@@ -473,7 +572,7 @@ both sides, the model only span filter, the replay exclusion, the frozen label
 set precondition, the label inside extent check, the build once guard, the freeze
 call, the single transaction, and the `generate_series` casts.
 
-**Two of those mutants found real defects rather than confirming a fix.**
+**Three of those mutants found real defects rather than confirming a fix.**
 
 **A guard that could never fire.** `_candidate_pairs` checked that two boundaries
 shared a source, and deleting that check broke no test, because `match_boundaries`
@@ -518,10 +617,17 @@ document. **This belongs to whoever owns the exit conditions, and it is raised
 rather than acted on.**
 
 **Precision is bounded by over production at 0.420** and will stay there until
-the segmenter can tell a replay and a between points shot from live play. That
-needs a shot change signal, which needs table keypoint detection, which is not
-built. This is the same missing signal behind the replay finding, the one
-calibration per video finding, and 01's camera cut.
+the segmenter can tell a between points shot from live play. That needs a shot
+change signal, which needs table keypoint detection, which is not built. **72
+percent of the false positives are outside the reach of any boundary definition
+change**, so the protocol question above and this one are separate problems with
+separate remedies, and only this one has real headroom in it.
+
+**And the shot change signal is not a general fix either.** Four sources over
+produce by 2.29x to 4.62x and 03 under produces at 0.88x by merging, while 03
+carries 40 percent of the label set and the worst recall. Whoever picks this up
+should expect it to move precision and not recall, and should say so before
+starting rather than after.
 
 **Uplift's heights on real footage are still 5 to 72 cm out at annotated
 contacts** and Phase 4 measured nothing about them. Rally boundaries were the

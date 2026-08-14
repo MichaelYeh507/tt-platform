@@ -42,6 +42,7 @@ from src.eval.harness import (
     maximum_matching_size,
     pair_into_spans,
     rally_rollup,
+    spans_overlapping,
     tolerance_frames,
     TOLERANCE_S,
 )
@@ -375,6 +376,88 @@ def miss_profile(matching: Matching, produced: Sequence[Boundary],
 
 
 @dataclass(frozen=True)
+class FalsePositiveAnatomy:
+    """What the false positives are made of, and what a better definition could
+    ever recover.
+
+    **The identity this exists for.** Every produced boundary that matched
+    nothing is one of exactly two things:
+
+      surplus   = produced - labeled, boundaries with no labeled counterpart to
+                  match under any definition, because there are more of them
+                  than there are labels
+      placement = labeled - matched, labeled boundaries the segmenter produced
+                  something for and put outside the tolerance
+
+    and `surplus + placement` is the false positive count, always. That matters
+    because the two have different remedies and only one of them is about where
+    a boundary is placed. A reader told only that precision is 0.195 cannot see
+    that most of it is a count problem rather than a placement problem.
+
+    **`surplus` is signed.** Pooled it is positive, because the segmenter
+    produces more boundaries than were labeled. Per source it can be negative,
+    and on video 03 it is: 70 produced against 80 labeled, because 03's failure
+    is merging rallies rather than inventing them. A negative surplus means the
+    ceiling below is not binding for that stratum.
+
+    **The overlap counts answer a different question**: whether a false positive
+    is sitting on footage a human marked as something. They use span overlap,
+    not the tolerance, so they are deliberately looser than the matching rule and
+    are never used to compute a rate.
+    """
+
+    surplus: int
+    placement: int
+    on_labeled_rally: int
+    on_labeled_replay: int
+    on_neither: int
+    spans_on_neither: int
+    spans_total: int
+    frames_on_neither: int
+
+    @property
+    def total(self) -> int:
+        return self.on_labeled_rally + self.on_labeled_replay + self.on_neither
+
+
+@dataclass(frozen=True)
+class Coverage:
+    """How much of an examined extent each side calls a rally.
+
+    The completeness check on the labeling, and the one number that answers
+    "maybe the labeler just missed rallies". `PROJECT-STATE.md` measured rallies
+    at 10.7 percent of broadcast footage on 2026-08-11, independently and before
+    any of this existed, so the labeled share has somewhere external to land.
+    """
+
+    source_ref: str
+    extent_frames: int
+    labeled_frames: int
+    produced_frames: int
+    labeled_spans: int
+    produced_spans: int
+
+    @property
+    def labeled_share(self) -> float:
+        return self.labeled_frames / self.extent_frames
+
+    @property
+    def produced_share(self) -> float:
+        return self.produced_frames / self.extent_frames
+
+    @property
+    def span_ratio(self) -> float:
+        """Produced spans per labeled span. Below 1 means merging."""
+        return self.produced_spans / self.labeled_spans if self.labeled_spans else 0.0
+
+
+# Measured 2026-08-11 and recorded in PROJECT-STATE.md, long before Phase 4.
+# Carried here so the completeness check has an external number to land near
+# rather than being compared against itself.
+RALLY_SHARE_OF_BROADCAST = 0.107
+
+
+@dataclass(frozen=True)
 class Report:
     inputs: Inputs
     matching: Matching
@@ -385,11 +468,25 @@ class Report:
     replay_attributed: int
     unmatched_produced_by_source: dict[str, int]
     misses: MissProfile
+    anatomy: FalsePositiveAnatomy
+    coverage: tuple[Coverage, ...]
     config: dict = field(default_factory=dict)
 
     @property
     def pooled(self) -> Stratum:
         return next(s for s in self.strata if s.name is None)
+
+    @property
+    def precision_ceiling(self) -> float:
+        """Precision if every labeled boundary were matched.
+
+        `n_labeled / n_produced`. Placement work cannot exceed this and no
+        change to the boundary definition can either, because it is set by the
+        counts alone. Reporting precision without it invites a reader to imagine
+        headroom that is not there.
+        """
+        m = self.matching
+        return m.n_labeled / m.n_produced if m.n_produced else 0.0
 
 
 def _offset_stats(matching: Matching, fps: Optional[float],
@@ -495,8 +592,82 @@ def build_report(inputs: Inputs,
         replay_attributed=replay_attributed,
         unmatched_produced_by_source=unmatched_by_source,
         misses=miss_profile(matching, inputs.produced, tolerances),
+        anatomy=_anatomy(
+            matching, inputs.produced_spans, labeled_spans,
+            pair_into_spans(inputs.replay_marks),
+        ),
+        coverage=_coverage(inputs, labeled_spans),
         config=_config(inputs, confidence),
     )
+
+
+def _anatomy(matching: Matching, produced_spans: Sequence[ProducedSpan],
+             labeled_spans: Sequence[Span],
+             replay_spans: Sequence[Span]) -> FalsePositiveAnatomy:
+    """Split the false positives into what a definition could recover and what
+    it could not, and say what footage they sit on."""
+    unmatched_by_span: dict[str, int] = {}
+    for b in matching.unmatched_produced:
+        if b.span_id is not None:
+            unmatched_by_span[b.span_id] = unmatched_by_span.get(b.span_id, 0) + 1
+
+    on_rally = on_replay = on_neither = 0
+    spans_on_neither = 0
+    frames_on_neither = 0
+    for produced in produced_spans:
+        span = Span(
+            produced.source_ref,
+            f"{produced.source_ref}:{produced.start_frame}-{produced.end_frame}",
+            produced.start_frame,
+            produced.end_frame,
+        )
+        touches_rally = bool(spans_overlapping(span, labeled_spans))
+        touches_replay = bool(spans_overlapping(span, replay_spans))
+        if not touches_rally and not touches_replay:
+            spans_on_neither += 1
+            frames_on_neither += span.end_frame - span.start_frame
+
+        n = unmatched_by_span.get(span.span_id, 0)
+        if not n:
+            continue
+        if touches_rally:
+            on_rally += n
+        elif touches_replay:
+            on_replay += n
+        else:
+            on_neither += n
+
+    return FalsePositiveAnatomy(
+        surplus=matching.n_produced - matching.n_labeled,
+        placement=matching.n_labeled - matching.n_matched,
+        on_labeled_rally=on_rally,
+        on_labeled_replay=on_replay,
+        on_neither=on_neither,
+        spans_on_neither=spans_on_neither,
+        spans_total=len(produced_spans),
+        frames_on_neither=frames_on_neither,
+    )
+
+
+def _coverage(inputs: Inputs, labeled_spans: Sequence[Span]) -> tuple[Coverage, ...]:
+    out: list[Coverage] = []
+    for source_ref in sorted(EXAMINED_EXTENTS):
+        first, last = EXAMINED_EXTENTS[source_ref]
+        labeled = [s for s in labeled_spans if s.source_ref == source_ref]
+        produced = [s for s in inputs.produced_spans if s.source_ref == source_ref]
+        out.append(
+            Coverage(
+                source_ref=source_ref,
+                extent_frames=last - first + 1,
+                labeled_frames=sum(s.end_frame - s.start_frame for s in labeled),
+                produced_frames=sum(
+                    s.end_frame - s.start_frame for s in produced
+                ),
+                labeled_spans=len(labeled),
+                produced_spans=len(produced),
+            )
+        )
+    return tuple(out)
 
 
 def _replay_attributed(replay_marks: Sequence[Boundary],

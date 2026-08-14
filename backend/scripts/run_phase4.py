@@ -38,6 +38,7 @@ import psycopg  # noqa: E402
 
 from src.db import require_database_url  # noqa: E402
 from src.eval import frame_set as frame_set_mod  # noqa: E402
+from src.eval import phase4  # noqa: E402
 from src.eval.phase4 import (  # noqa: E402
     EXAMINED_EXTENTS,
     FRAME_SET_NAME,
@@ -142,6 +143,57 @@ def print_report(report: Report) -> None:
             f"  nearest distance, frames: min {d[0]}, median "
             f"{d[len(d) // 2]}, max {d[-1]}"
         )
+
+    _rule("What the false positives are made of")
+    a = report.anatomy
+    m = report.matching
+    print(f"produced boundaries                                {m.n_produced}")
+    print(f"labeled boundaries                                 {m.n_labeled}")
+    print(f"  surplus by count, can never match anything       {a.surplus}")
+    print(f"  labeled boundaries missed on placement           {a.placement}")
+    print(f"  false positives                                  "
+          f"{len(m.unmatched_produced)}  ({a.surplus} + {a.placement})")
+    print()
+    print(f"precision achieved                {m.n_matched}/{m.n_produced} = "
+          f"{m.n_matched / m.n_produced:.4f}")
+    print(f"precision if placement were perfect  {m.n_labeled}/{m.n_produced} = "
+          f"{report.precision_ceiling:.4f}")
+    print("  a ceiling set by the counts alone. No change to the boundary")
+    print("  definition can pass it, because the surplus has nothing to match")
+    print()
+    print("the span each false positive sits in overlaps:")
+    print(f"  a labeled rally    {a.on_labeled_rally:>4}"
+          f"  ({a.on_labeled_rally / a.total:>5.1%})")
+    print(f"  a labeled replay   {a.on_labeled_replay:>4}"
+          f"  ({a.on_labeled_replay / a.total:>5.1%})")
+    print(f"  neither            {a.on_neither:>4}"
+          f"  ({a.on_neither / a.total:>5.1%})")
+    print(f"{a.spans_on_neither} of {a.spans_total} produced spans "
+          f"({a.spans_on_neither / a.spans_total:.1%}) overlap no labeled rally")
+    print(f"and no labeled replay, covering {a.frames_on_neither} frames")
+
+    _rule("How much of each extent each side calls a rally")
+    print(f"{'source':<16}{'extent':>9}{'labeled':>10}{'produced':>10}"
+          f"{'lab spans':>11}{'prod spans':>12}{'ratio':>8}")
+    for c in report.coverage:
+        print(f"{c.source_ref:<16}{c.extent_frames:>9}{c.labeled_share:>9.1%}"
+              f"{c.produced_share:>10.1%}{c.labeled_spans:>11}"
+              f"{c.produced_spans:>12}{c.span_ratio:>7.2f}x")
+    total_extent = sum(c.extent_frames for c in report.coverage)
+    total_lab = sum(c.labeled_frames for c in report.coverage)
+    total_prod = sum(c.produced_frames for c in report.coverage)
+    print(f"{'TOTAL':<16}{total_extent:>9}{total_lab / total_extent:>9.1%}"
+          f"{total_prod / total_extent:>10.1%}"
+          f"{sum(c.labeled_spans for c in report.coverage):>11}"
+          f"{sum(c.produced_spans for c in report.coverage):>12}")
+    print()
+    print(f"PROJECT-STATE measured rallies at "
+          f"{phase4.RALLY_SHARE_OF_BROADCAST:.1%} of broadcast footage on")
+    print("2026-08-11, independently and before any of this. The labeled share")
+    print("landing near it is the check that the labeling is complete, which is")
+    print("what makes an unmatched production in unmarked footage a real false")
+    print("positive rather than a rally nobody wrote down. A ratio below 1.00x")
+    print("means that source merges rallies rather than inventing them.")
 
     _rule("False positives, attribution only")
     print(f"unmatched productions            {len(report.matching.unmatched_produced)}")
