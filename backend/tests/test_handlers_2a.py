@@ -134,6 +134,49 @@ def test_detect_writes_the_peak_activation_as_confidence(conn, video):
     ]
 
 
+def test_detect_resolves_media_through_the_media_service(tmp_path):
+    """A range fetched `source_ref` must resolve, and `corpus.resolve` cannot.
+
+    Found on 2026-08-14 when Phase 2b's detect job for `301@1200-1800` failed
+    with `KeyError: '301@1200-1800' is not in the manifest`, after 301's own
+    2 hour detect job had succeeded. A `--range` fetch names its own file and has
+    no manifest entry, so the manifest-only resolver raises on it, and **no range
+    fetched source could be detected through the queue at all**. Two of Phase 4's
+    five examined extents are range fetches.
+
+    CLAUDE.md already required this route: anything mapping footage to a path
+    goes through `src/api/services/media.py`. The handler did not, and nothing
+    tested it, because every earlier detect job ran on a plain manifest key.
+    """
+    from src.api.services.media import resolve_source
+
+    (tmp_path / "301_r1200-1800.mp4").write_bytes(b"not really an mp4")
+    assert resolve_source("301@1200-1800", tmp_path) == \
+        tmp_path / "301_r1200-1800.mp4"
+
+    # And the manifest-only resolver still raises on it, so this test is
+    # describing a real difference rather than two names for one function.
+    from src.corpus import resolve
+
+    with pytest.raises(KeyError):
+        resolve("301@1200-1800", tmp_path)
+
+
+def test_detect_does_not_use_the_manifest_only_resolver():
+    """Structural, because the behavioural test above cannot see which one runs.
+
+    Calling `detect` for real needs torch, a GPU and a decodable video. This
+    reads the handler's own source instead, which is the same technique
+    `scripts/profile_throughput.py` uses to prove its copy of the loop has not
+    drifted.
+    """
+    import inspect
+
+    source = inspect.getsource(handlers.detect)
+    assert "from src.api.services.media import resolve_source" in source
+    assert "from src.corpus import resolve" not in source
+
+
 # ---------------------------------------------------------------- ordering
 
 def test_uplift_refuses_a_video_with_no_rally(conn, video, keypoints):

@@ -26,6 +26,13 @@ was decided by the project owner as missed and waived. `scripts/labeling_rate.py
 makes every figure in that section reproducible where the originals came from an
 inline query.
 
+Updated again 2026-08-14, before any of Phase 2b ran: three findings that change
+what 2b is. The 9.3x saving does not apply to the footage Phase 4 measures, so
+the budget is 5.86 GPU hours rather than 0.68. Source 301 has no table keypoints
+and rally segmentation cannot run on it without them. And the keypoint selection
+would have calibrated 01's whole extent through a close-up camera, which is fixed
+and was mutation checked. See the Phase 2b section.
+
 Updated again 2026-08-12, later the same day: rally segmentation built and
 measured, **Phase 2a closed** with one clip producing rallies, 3D trajectories
 and bounces as rows through the real job queue, and two findings that were not
@@ -66,7 +73,7 @@ than a miss recorded honestly.
 | Throughput | **138.2 boundaries/hr post-fix, 129.6 over all 200**, at any idle cut in the 6.0 to 19.9 min plateau. Misses the 150 the condition asks for; waived 2026-08-14. Reproducible from `scripts/labeling_rate.py` |
 | Footage ready | 278,073 labelable frames, 11 registered videos, all with a labeling copy |
 | Worth | 288 boundaries at the pessimistic density, 356 at the optimistic |
-| Tests | 640 passing, 0 failed, 0 skipped |
+| Tests | **725 passing, 0 failed, 0 skipped** |
 | `eval_runs` rows | 0. Phase 4 has not begun and no rate exists anywhere |
 
 **The set is frozen, so there is no labeling to resume.** A second set would not
@@ -74,10 +81,16 @@ be an append and must not be created to work around that. The frame 11249
 duplicate this file used to flag is gone, removed by the labeler once the delete
 path was fixed, and no frame in the frozen set carries two marks.
 
-**Next is Phase 2b**, running the pipeline across the labeled rally spans, then
-Phase 4. Do not start either before reading what the two post-freeze checks
-found, below: the end boundary differs from TTHQ's by definition, and the
-throughput condition was missed rather than met.
+**Next is Phase 2b**, then Phase 4. Do not start either before reading what the
+two post-freeze checks found, below: the end boundary differs from TTHQ's by
+definition, and the throughput condition was missed rather than met.
+
+**2b is not "the pipeline across the labeled rally spans".** That was the plan
+until 2026-08-14 and it does not survive contact with what Phase 4 measures:
+precision needs the segmenter run over the whole examined extent, which is 78,948
+frames and **5.86 GPU hours**, not 9,108 frames and 0.68. See the Phase 2b
+section for that and for the two blockers found with it, one fixed and one
+needing 13 clicks on source 301.
 
 **The protocol is fixed and must not drift.** It is recorded on the label set
 itself, which is what spec section 8 asks for, and summarised in
@@ -114,7 +127,7 @@ immediately after and its results are above.
 | 1 foundation | **Closed 2026-08-11.** Both exit conditions met, below |
 | 2a pipeline on one clip | **Closed 2026-08-12.** The exit condition is met on video 10: rallies, trajectories and bounces, as rows, below |
 | 3 labeling tool | **Closed 2026-08-14.** 200 rally boundaries and 40 replay marks across 5 sources and 4 matches, set frozen. Two of three exit conditions met; **the throughput one missed at 138.2/hr and waived by the project owner**, below |
-| 2b pipeline at volume | Not started. Deliberately after Phase 3, for the 9.3x saving, which the replay finding below now qualifies |
+| 2b pipeline at volume | **Pass one done 2026-08-14**: `detect` and `rally` across all five examined extents, 78,943 detections in 5.89 GPU hours. `uplift` and `bounce` not yet run. The 9.3x saving does **not** apply to Phase 4's footage, for the reason in the Phase 2b section |
 
 **Phase 2 was split on 2026-08-12**, into proving the pipeline on one clip and
 running it at volume once boundaries are labeled. Rallies are 10.7 percent of
@@ -224,12 +237,28 @@ turning every RLS assertion vacuous.
 
 ## Tests
 
-**640 collected. 640 passed, 0 failed, 0 skipped** against the scratch project
-on 2026-08-13, with `TEST_DATABASE_URL` and `TTHQ_ANN_DIR` both set and the
+**725 collected. 725 passed, 0 failed, 0 skipped** against the scratch project
+on 2026-08-14, with `TEST_DATABASE_URL` and `TTHQ_ANN_DIR` both set and the
 torch.hub cache present. It was 212 at the Phase 1 close, **412 at the Phase
-2a close on 2026-08-12**, and 630 earlier on 2026-08-13. The 10 added since are
-the three labeling defects below: 7 asserting the CORS preflight per method, and
-3 net on media ticket renewal. The 218 added by Phase 3 are, roughly: 62 for
+2a close on 2026-08-12**, and 640 at the Phase 3 close. The 85 added since are
+Phase 2b: **18** for the labeling rate arithmetic that the throughput waiver
+rests on, **21** for keypoint camera selection including three that pin the
+camera structure of 01, 03 and 10 against the real annotations, **14** for the
+hand labeled keypoint gate, whose central case is that a mirrored table is
+invisible to the reprojection residual, **30** for the run script, and **2** for
+the media resolution defect that stopped the run.
+
+Two of those were written after a defect got through. `run_2b.py` selected a
+`result` column that `jobs` has never had and crashed on it **after** a 38 minute
+detect job had succeeded, and the `detect` handler resolved media through the
+manifest-only resolver. Neither was visible to the suite: one was a string in a
+query no test executed, the other a code path no test reached because every
+earlier detect job used a plain manifest key. Both now have tests that execute
+the thing rather than assert about it, and both were checked by mutation.
+
+The 640 figure was measured on 2026-08-13 the same way. It was 630 earlier that
+day, and the 10 added were the three labeling defects below: 7 asserting the CORS
+preflight per method, and 3 net on media ticket renewal. The 218 added by Phase 3 are, roughly: 62 for
 `fetch.py --range` and the corpus, 31 for token verification, 67 for the
 labeling routes against real Postgres with RLS applied, 24 for the development
 frame window, 22 for the labeling media copies, and 10 for media tickets.
@@ -2704,6 +2733,252 @@ records the range it used, is the whole change.
 **Built 2026-08-12 as `--range`**, and it turned out to be more than an argument:
 a range fetch is a different video with its own `source_ref`, because its frame 0
 is not the cut's frame 0. See the Phase 3 section.
+
+---
+
+## Phase 2b: three things found before any of it ran, 2026-08-14
+
+Nothing has been run on the GPU. These were found while working out what 2b
+covers, and two of them would have produced numbers that had to be thrown away.
+
+### The 9.3x saving does not apply to the footage Phase 4 measures
+
+**Rally segmentation has to run over the whole examined extent, not only inside
+labeled rally spans.** If detection runs only inside the spans, the segmenter can
+only produce boundaries where the answer already is: precision's denominator
+becomes structurally empty and recall is measured on input that has been told
+where to look. That is the measurement Phase 4 exists to produce.
+
+Measured over the five extents rather than estimated, at the 0.267 s/frame this
+file budgets with, on AC:
+
+| source | examined extent | rally span frames | pct |
+|---|---|---|---|
+| 01 | 22,149 | 2,489 | 11.2 |
+| 03 | 8,129 | 2,117 | 26.0 |
+| 10 | 8,699 | 1,146 | 13.2 |
+| 301 | 30,000 | 2,405 | 8.0 |
+| 301@1200-1800 | 9,971 | 951 | 9.5 |
+| **total** | **78,948** | **9,108** | **11.5** |
+
+**5.86 GPU hours over the extents against 0.68 restricted to the spans.** The
+8.7x is real and it is not wrong, but it applies to corpus footage that is not
+being evaluated. The 2.6 GPU hour figure in the Phase 2 sizing section is the
+wrong budget for the part of 2b that feeds Phase 4, and the 11.5 percent here is
+consistent with the 10.7 percent measured earlier on different footage.
+
+The intended split is therefore `detect` and `rally` over all five extents, and
+`uplift` and `bounce` only inside labeled rally spans, since reconstructing a
+crowd shot is not a thing worth 3D.
+
+### Source 301 has no annotation of any kind, and rally segmentation needs one
+
+`rally.py` needs a camera pose for all four of its vetoes: the geometry veto
+directly, and both speed vetoes through `metres_per_pixel_at_table`. The pose
+comes from 13 annotated table keypoints. TTHQ ships those for 20 videos and
+**301 is not one of them**, so there is no `301_cut_keypoints.csv` and no events
+file either. 301 and 301@1200-1800 are 39,971 of the 78,948 examined frames, 62
+of the 200 boundaries, and one of the four matches.
+
+**One hand labeled set is enough, because 301's rallies are all one camera.**
+Checked on four rally spans spread from frame 137 to 29,495: identical framing,
+table in the same position, differing only in the advertising boards and the
+score overlay. 301 cuts to close-ups between points, not during them.
+
+This was got wrong once in the same session and the correction is recorded rather
+than quietly applied. The first reading was that 301 would need one keypoint set
+per shot, which would have made it a large manual job and was the basis for a
+recommendation to drop the source. That was inferred from how the TTHQ
+broadcasts behave and was not measured on 301, and it is wrong.
+
+`scripts/keypoint_clicker.py` builds a self contained page for clicking the 13
+points against the native resolution frame, and `scripts/write_keypoints.py`
+checks and writes them. Ours land in `corpus/keypoints/` with `origin=manual` on
+the first line, never in the TTHQ annotation directory.
+
+**A hand labeled set is checked, not trusted, and the mirror is why.** A table is
+symmetric, so swapping the near and far edges fits a homography exactly as well.
+Measured on TTHQ's own source 03 annotation:
+
+| | correct | near and far edges swapped |
+|---|---|---|
+| coplanar reprojection, median | 1.49 px | 1.49 px |
+| camera centre, z in the surface frame | +2.16 m | **-2.16 m** |
+| net tops 9 and 10, held out of both fits | 3.17 px | **78.15 px** |
+
+**The residual is identical and cannot see it.** What sees it is the camera
+solving below the playing surface and the two net tops, which are barred from the
+homography for being 0.1525 m above the plane and are therefore an independent
+check. This is the concrete payoff of the calibration section's claim that
+keypoints 9 and 10 pay for themselves, and it is now a test.
+
+**Labeled and checked 2026-08-14, on frame 5,870.** All four checks passed on the
+first attempt and the set is comparable to TTHQ's own work:
+
+| | 301, hand labeled | TTHQ 03 | TTHQ 10 |
+|---|---|---|---|
+| coplanar reprojection, median | 2.06 px | 1.49 | 2.16 |
+| coplanar reprojection, worst | 3.53 px | 4.60 | 8.05 |
+| net tops 9 and 10, held out | **11.56 px** | 3.17 | 5.49 |
+
+The held out net tops are 2 to 3x looser than TTHQ's, which is what hand clicking
+costs and is well inside the 40 px bound. The pose solves to a focal length of
+2461.6 px, a 43 degree horizontal field of view on a 1920 wide frame, with the
+camera 10.0 m out, 5.0 m up and 0.6 m off centre. `keypoint_source` records that
+these are ours.
+
+**`301@1200-1800` reuses the same 13 coordinates, and that is checked rather than
+assumed.** It is a separate `source_ref` with its own file and frame numbering
+but the same match, so the camera should not have moved. The 301 keypoints were
+drawn onto frames inside three labeled rally spans of the range cut, spread from
+frame 71 to 9,914, and land on the table in all three. Frame 9,914 is near the
+end of its examined extent and carries different arena signage, so the check
+spans the whole of what Phase 4 will read. The file records frame 5,961.
+
+### The keypoint selection picked the wrong camera at 2b's scale
+
+`run_2a.py::keypoints_for` picked the annotated set **nearest the middle of the
+range**. That is right for a head clip, which is one shot, and wrong over an
+extent. Clustering each video's fully annotated sets by median keypoint offset:
+
+| source | sets | distinct cameras | rally camera |
+|---|---|---|---|
+| 01 | 18 | **10** | 6 sets, frames 823 to 26,573 |
+| 03 | 9 | 1 | all 9 |
+| 10 | 7 | 4 | 4 sets, frames 89 to 2,416 |
+
+The middle of 01's extent is frame 18,925, whose nearest annotated sets are
+16,402 and 20,944, **both close-ups**. So all 22,149 frames would have been
+calibrated through a camera that was not filming the rally, and nothing would
+have raised.
+
+**The rally camera is the one annotated most often, and that is measured rather
+than assumed.** On 01, three of the six sets in the largest group fall inside
+labeled rally spans and no set from any other group does, while four of the
+one-off groups fall inside labeled **replay** spans. On 03, two of the nine fall
+inside rallies. On 10 no keypoint frame lands inside a rally at all, so it was
+checked against the footage instead: frame 89 is the wide camera the rallies are
+shot on, and 9,160 and 10,505 are oblique angles.
+
+**The search is over the whole video, not the requested range.** Source 10's
+rally camera is annotated only at frames 89 to 2,416, entirely outside its
+examined extent of 6,301 to 15,000. Restricting to the range finds only the two
+oblique one-offs.
+
+**Within the chosen camera the nearest set is used, not an average**, because one
+of the three cameras is not static. 03 and 10's rally cameras agree to 1.0 to 2.8
+px pairwise across their sets; 01's spreads 5.0 to 21.5 px with a median of 15.5,
+so it drifts or zooms across the source. At the 26 mm per pixel this file
+measures, 15.5 px is about 0.4 m, and an average would be wrong everywhere rather
+than right once.
+
+Now `src/api/services/table_keypoints.py`, with the selection out of the script
+and the measurements above in its docstring. 01's extent resolves to keypoint
+frame 21,813 rather than 20,944 and 10's to 2,416 rather than 10,505.
+**Video 10 frames 0 to 300 still resolves to frame 89**, so the closed Phase 2a
+result is unchanged and is not being restated; a test asserts it. Reverting the
+rule fails three tests with exactly the wrong frames named above.
+
+**The 20 px clustering tolerance is not tuned.** Within a camera the sets agree
+to 1 to 21 px and between cameras they differ by 245 to 402 px, so anything in
+that two order of magnitude gap gives the same grouping. The grouping is greedy
+and single pass, so two members of one group can exceed the tolerance from each
+other while each is within it of the group's first member, which is why the gap
+rather than the value is what makes it safe.
+
+### Pass one ran, 2026-08-14, and what it cost
+
+`detect` and `rally` across all five examined extents, through the real queue.
+
+| source | frames | detections | wall min | p50 ms | p95 ms | max ms |
+|---|---|---|---|---|---|---|
+| 01 | 22,149 | 22,148 | 107.7 | 289.2 | 301.4 | 1378.0 |
+| 03 | 8,129 | 8,128 | 37.9 | 270.4 | 285.4 | 1529.4 |
+| 10 | 8,699 | 8,698 | 43.4 | 292.0 | 303.5 | 671.0 |
+| 301 | 30,000 | 29,999 | 122.7 | 239.0 | 245.7 | 1339.5 |
+| 301@1200-1800 | 9,971 | 9,970 | 41.8 | 242.8 | 253.9 | 978.7 |
+| **total** | **78,948** | **78,943** | **353.5** | | | |
+
+**5.89 GPU hours against the 5.86 estimated**, which is the 0.267 s/frame budget
+holding to within half a percent across five sources. One detection short per
+source is the triplet edge, which is documented behaviour rather than loss.
+
+**Every run was on AC and the distributions say so**, which is the check the
+absence of a `power_source` column leaves to habit. The p50 spans 239.0 to 292.0
+ms, all far from the 780 ms an unplugged run produces, and each p95 sits within
+15 ms of its p50. Sampled during 301's job: 2070 MHz and 41.5 W, against the 1132
+to 1470 MHz and 13.8 to 17.2 W measured on battery.
+
+**No stall of the kind this machine has produced before.** The largest single
+call was 1529.4 ms against a 270.4 ms median in the same job, 5.7x, carrying 1.3
+s of excess over a 2,271 s job. The 2026-08-12 stall was 128 seconds in one call.
+The run script's STALL label fires at 3x and therefore fired on three of these
+five, so it prints the excess beside the ratio: the ratio alone does not separate
+a 1.3 s hiccup from a 128 s stall.
+
+**A drift that was not one.** The p50 rose 270.4, 289.2, 292.0 across 03, 01 and
+10 in run order and was noted here as monotonic. 301 then came in at 239.0 and
+301@1200-1800 at 242.8, the two fastest. The spread is variation between sources,
+not thermal drift, and the earlier reading is corrected rather than left standing.
+
+### What the segmenter produced, as a shape check
+
+| source | produced spans | labeled spans | produced frames | labeled frames | pct of extent |
+|---|---|---|---|---|---|
+| 01 | 58 | 22 | 6,007 | 2,489 | 27.1 |
+| 03 | 35 | 40 | 5,039 | 2,117 | 62.0 |
+| 10 | 16 | 7 | 2,121 | 1,146 | 24.4 |
+| 301 | 92 | 23 | 10,475 | 2,405 | 34.9 |
+| 301@1200-1800 | 37 | 8 | 3,293 | 951 | 33.0 |
+| **total** | **238** | **100** | | | |
+
+**This is not precision and no rate is computed from it.** No matching has been
+done, no tolerance applied, no frame set frozen and no `eval_runs` row exists.
+Phase 4 is what turns these into numbers, under the tolerance seeded on
+2026-08-13.
+
+What can be said without matching anything: the segmenter produces 238 spans
+where 100 were labeled, and the direction is consistent with two things already
+recorded. Replays are segmented as rallies, because there is no shot change
+signal, and 20 replay spans were labeled across the corpus. And 03 is the source
+whose between points footage is the table with the ball on it, which is where it
+covers 62 percent of its extent against 26 percent labeled.
+
+### The defect that stopped it, and what it means for everything before
+
+`301@1200-1800`'s detect job failed with
+`KeyError: '301@1200-1800' is not in the manifest`. The `detect` handler resolved
+media through `src.corpus.resolve`, which requires a manifest key, and a
+`--range` fetch names its own file and has no manifest entry.
+
+**CLAUDE.md already required the other route**: anything mapping footage to a
+path goes through `src/api/services/media.py`. The handler did not, so **no range
+fetched source could be detected through the queue at all**, and 2 of the 5
+examined extents are range fetches. It survived Phase 1 and all of Phase 2a
+because every detect job before this ran on a plain manifest key.
+
+Fixed 2026-08-14 to use `media.resolve_source`. Two tests: one behavioural,
+showing the range ref resolves while `corpus.resolve` still raises on it, and one
+structural, reading the handler's own source, because calling `detect` for real
+needs torch and a GPU. Checked by mutation. The `rally` failure beside it was
+purely downstream, with no detections to read.
+
+### Three interruptions, none of which cost a completed job
+
+The run was stopped twice by session teardown and once by this defect. Each time
+the partial `detect` job was left `status = 'running'` with a heartbeat that
+stopped advancing, which is the one state indistinguishable from a live worker,
+and each was marked `failed` by hand with the reason rather than left. **No
+partial rows existed in any case**, because the handler writes once in a single
+transaction at the end, and that was verified by counting `detections` for each
+zombie before touching it.
+
+**Resume worked every time.** A succeeded job over the same video and exact frame
+range is skipped, and the third launch re-ran only the one extent that had
+failed. The cost of an interruption was the partial job and never a completed
+one, including 301's 122.7 minute detect job which survived the last relaunch
+untouched. The final launch was detached with `Start-Process` rather than run as
+a child of the session, which is what stopped the teardown problem recurring.
 
 ---
 

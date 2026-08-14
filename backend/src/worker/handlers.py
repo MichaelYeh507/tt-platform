@@ -77,9 +77,15 @@ def detect(job: dict) -> dict:
     config = job.get("config") or {}
     source_ref, _ = _source_ref(job["id"])
 
-    from src.corpus import resolve
+    # Through media.py, never corpus.resolve. A `source_ref` is not always a
+    # manifest key: a `--range` fetch produces `301@1200-1800`, which names its
+    # own file and has no manifest entry, and `corpus.resolve` raises KeyError on
+    # it. That is what this handler did until 2026-08-14, so no range fetched
+    # source could be detected through the queue at all, and 2 of Phase 4's 5
+    # examined extents are range fetches. CLAUDE.md already required this route.
+    from src.api.services.media import resolve_source
 
-    path = resolve(source_ref, _video_dir())
+    path = resolve_source(source_ref, _video_dir())
     if path is None:
         raise RuntimeError(
             f"no local media for {source_ref!r}. Rebuild it with `python fetch.py`."

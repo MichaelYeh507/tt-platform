@@ -23,7 +23,6 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import csv
 import json
 import os
 import sys
@@ -31,6 +30,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from src.api.services.table_keypoints import (  # noqa: E402
+    camera_is_ambiguous,
+    keypoints_for_range,
+    load_sets,
+)
 from src.db import connect, require_database_url  # noqa: E402
 from src.worker import runner  # noqa: E402
 
@@ -39,41 +43,34 @@ KINDS = ("detect", "rally", "uplift", "bounce")
 
 def keypoints_for(video: str, start: int = 0,
                   end: int | None = None) -> tuple[list, int]:
-    """The fully annotated set of 13 table keypoints nearest the clip, and its frame.
+    """The 13 table keypoints to calibrate this range with, and their frame.
 
-    One set per clip. The table does not move within a shot, and upstream
-    reduces a whole shot's keypoint detections to a single set for the same
-    reason: they are repeated measurements of one thing.
+    **The rally camera first, then its set nearest the range.** Picking the
+    nearest set overall was this function's rule until 2026-08-14 and it is wrong
+    at Phase 2b's scale: source 01's examined extent spans 10 distinct cameras
+    and its midpoint is nearest a close-up, so every metre in 22,149 frames would
+    have been measured through a camera that was not filming the rally. The
+    selection now lives in `src/api/services/table_keypoints.py`, which records
+    what was measured to justify it.
 
-    **Nearest the middle of the range, not the first in the file.** A broadcast
-    cuts between cameras, so a keypoint set annotated 30 seconds away can be a
-    different camera entirely, and every metre this pipeline produces would then
-    be measured through the wrong one. TTHQ annotates a handful of frames per
-    clip, roughly one per shot, so picking the closest is picking the shot.
+    This does not change the Phase 2a result. Video 10 frames 0 to 300 still
+    calibrates through frame 89, and a test asserts it.
     """
     raw = os.environ.get("TTHQ_ANN_DIR")
     if not raw:
         raise SystemExit("set TTHQ_ANN_DIR")
-    path = Path(raw) / f"{video}_cut_keypoints.csv"
-    lines = path.read_text(encoding="utf-8").splitlines()
-
-    annotated: list[tuple[int, list]] = []
-    for row in csv.DictReader(lines[1:], delimiter=";"):
-        flags = [float(row[f"{i:02d}_flag"]) for i in range(1, 14)]
-        if any(flag == 0 for flag in flags):
-            continue
-        annotated.append((
-            int(row["frame"]),
-            [[float(row[f"{i:02d}_x"]), float(row[f"{i:02d}_y"])] for i in range(1, 14)],
-        ))
-    if not annotated:
+    sets = load_sets(Path(raw) / f"{video}_cut_keypoints.csv")
+    if not sets:
         raise SystemExit(
             f"video {video} has no frame with all 13 table keypoints annotated"
         )
-
-    middle = start if end is None else (start + end) / 2
-    frame, points = min(annotated, key=lambda row: abs(row[0] - middle))
-    return points, frame
+    if camera_is_ambiguous(sets):
+        raise SystemExit(
+            f"video {video} has two cameras annotated equally often, so which "
+            "one the rallies are on cannot be decided from the annotation. "
+            "Check the footage before calibrating anything through either."
+        )
+    return keypoints_for_range(sets, start, end)
 
 
 def video_id(source_ref: str) -> str:

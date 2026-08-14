@@ -49,11 +49,28 @@ are recorded in PROJECT-STATE.md. If you ever quote a labeling rate, quote the
 
 START HERE
 
-1. Phase 2b, the pipeline across the labeled rally spans. This is what the
-   9.3x saving was for and it is now unblocked, because the spans exist. Note
-   the qualification already recorded: the saving assumes replays sit outside
-   rally spans, and rally segmentation has no shot change signal, so it fires
-   inside them.
+1. **Phase 2b pass one is done, 2026-08-14.** `detect` and `rally` across all
+   five examined extents: **78,943 detections over 78,948 frames in 5.89 GPU
+   hours**, against a 5.86 estimate. All on AC, p50 between 239.0 and 292.0 ms,
+   no stall. The segmenter produced **238 spans where 100 were labeled**, which
+   is a shape check and not precision; no matching, no tolerance, no `eval_runs`
+   row. Run it again with `python scripts/run_2b.py --kinds detect rally` and it
+   will skip everything, which is how you check nothing regressed.
+
+   **What is left of 2b is pass two**, `uplift` and `bounce`. They read produced
+   `rallies` and skip anything already carrying a trajectory, so they need no
+   restriction to rally spans and are far cheaper than detection:
+   `python scripts/run_2b.py --kinds uplift bounce`. Expect uplift to be the
+   weak link, for the reason under "what Phase 4 inherits" below.
+
+   **That blocker is closed, 2026-08-14.** Source 301 had no table keypoints of
+   any kind and `rally.py` cannot run without a pose. Thirteen were hand labeled
+   on frame 5,870 and passed all four checks: 2.06 px median coplanar
+   reprojection and 11.56 px on the held out net tops, against TTHQ's own 1.49 to
+   2.16 and 3.17 to 5.49. `301@1200-1800` reuses them, verified by drawing them
+   onto three of its rally spans. Both files are in `backend/corpus/keypoints/`
+   with `origin=manual` and are **not** in the TTHQ archive. All five extents are
+   now calibratable, so nothing is dropped.
 
 2. Then Phase 4. Two of its inputs are already fixed and must not be re-opened:
    the match tolerance, seeded before any result existed, and the five examined

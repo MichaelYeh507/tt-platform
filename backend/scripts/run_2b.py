@@ -90,6 +90,13 @@ S_PER_FRAME = 0.267
 PASS_ONE = ("detect", "rally")      # the Phase 4 critical path
 PASS_TWO = ("uplift", "bounce")
 
+# Read back after every job. `status` must stay first. There is no `result`
+# column on `jobs`, which this script asserted there was until 2026-08-14 and
+# crashed on after a 38 minute detect job had already succeeded. A test now
+# executes this list against the real schema.
+REPORT_COLUMNS = ("status", "wall_clock_s", "compute_s", "compute_n",
+                  "compute_p50_ms", "compute_p95_ms", "compute_max_ms", "error")
+
 
 def on_battery() -> bool | None:
     """True on battery, False on AC, None when it cannot be determined.
@@ -167,13 +174,10 @@ def enqueue(video_id: str, kind: str, config: dict) -> str:
 def report(job_id: str) -> tuple[str, dict]:
     with connect() as conn:
         row = conn.execute(
-            "select status, wall_clock_s, compute_s, compute_n, compute_p50_ms, "
-            "compute_p95_ms, compute_max_ms, error, result from jobs where id = %s",
+            f"select {', '.join(REPORT_COLUMNS)} from jobs where id = %s",
             (job_id,),
         ).fetchone()
-    keys = ("status", "wall_clock_s", "compute_s", "compute_n", "compute_p50_ms",
-            "compute_p95_ms", "compute_max_ms", "error", "result")
-    return row[0], dict(zip(keys, row))
+    return row[0], dict(zip(REPORT_COLUMNS, row))
 
 
 def describe(info: dict) -> str:
@@ -190,7 +194,12 @@ def describe(info: dict) -> str:
         return f"wall_clock_s {info['wall_clock_s']}"
     note = ""
     if mx and p50 and mx > 3 * p50:
-        note = f"   STALL: max is {mx / p50:.0f}x the median"
+        # The ratio alone does not separate a 1.5 s hiccup from the 128 s stall
+        # this machine has produced, and those mean different things. The excess
+        # the slowest call carries over the median is what says which, so it is
+        # printed beside the ratio rather than instead of it.
+        note = (f"   STALL: max is {mx / p50:.0f}x the median, "
+                f"{(mx - p50) / 1000:.1f} s over it")
     elif p50 and p50 > 600:
         note = "   SLOW: p50 over 600 ms, check the power adapter"
     return (f"wall {info['wall_clock_s']}s  compute {info['compute_s']}s  "

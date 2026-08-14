@@ -179,6 +179,34 @@ class TestDescribe:
             {"wall_clock_s": 12, "compute_p50_ms": None})
 
 
+class TestReportColumns:
+    """Every column the run script reads back must exist.
+
+    This is here because it did not. `report()` selected a `result` column that
+    `jobs` has never had, and the script crashed on it **after** a 38 minute
+    detect job had already succeeded, on 2026-08-14. Nothing else in the suite
+    could see it: the failure is a string in a query that no unit test executed.
+    """
+
+    def test_status_is_first_because_the_caller_unpacks_it(self):
+        assert run_2b.REPORT_COLUMNS[0] == "status"
+
+    def test_the_query_executes_against_the_real_jobs_table(self, conn):
+        # The whole point is executing it rather than asserting a list against
+        # another list. A column removed by a future migration fails here.
+        conn.execute(
+            f"select {', '.join(run_2b.REPORT_COLUMNS)} from jobs limit 0"
+        )
+
+    def test_the_distribution_columns_are_all_read(self):
+        # compute_s alone cannot tell a stall from a throttle, which is the
+        # reason migration 0003 added these. Reading only some of them back
+        # would put that distinction out of reach of the run's own output.
+        for column in ("compute_n", "compute_p50_ms", "compute_p95_ms",
+                       "compute_max_ms"):
+            assert column in run_2b.REPORT_COLUMNS
+
+
 class TestPlan:
     def test_only_filters_and_keeps_the_recorded_bounds(self):
         rows = run_2b.plan_rows(["03"])

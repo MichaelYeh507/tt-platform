@@ -19,6 +19,14 @@ outputs/
 *.raw
 *.yuv
 
+# Hand keypoint labeling, added 2026-08-14 with `scripts/keypoint_clicker.py`.
+# The extracted frame is a frame, and so is the page, which embeds the same
+# frame as a base64 data URI and is the larger of the two. Hard rule 4 covers
+# both. What the pair produces, `<source>_cut_keypoints.csv`, is 13 coordinates
+# and provenance, and that is committed.
+backend/corpus/keypoints/*.png
+backend/corpus/keypoints/*_click.html
+
 # python
 .venv/
 __pycache__/
