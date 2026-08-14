@@ -10,7 +10,7 @@ Continuing the table tennis broadcast analysis platform. Repo is at
 C:\dev\tt-platform on Windows, published at github.com/MichaelYeh507/tt-platform.
 
 Read docs/PROJECT-STATE.md first, and its "Resume here" section before the rest.
-It is current as of 2026-08-13 and is the single current-state document. CLAUDE.md
+It is current as of 2026-08-14 and is the single current-state document. CLAUDE.md
 is the operating contract and gives the precedence order when documents disagree.
 Migrations are what actually runs.
 
@@ -18,124 +18,120 @@ RUN COMMANDS WITH THE VENV. `python fetch.py` against the system interpreter
 fails at the first import with ModuleNotFoundError: No module named 'psycopg',
 which reads like a missing dependency rather than the wrong interpreter. Either
 activate .\.venv\Scripts\Activate.ps1 from backend\, or call
-backend\.venv\Scripts\python.exe directly. This cost real time last session.
+backend\.venv\Scripts\python.exe directly.
+
+AND CHECK THE RUNNING SERVER BEFORE BELIEVING A BACKEND FIX LANDED. The API was
+found serving twelve hour old code under the system interpreter with no
+--reload, which cost a round trip of "I fixed it" followed by "it still fails".
+`curl` the behaviour you just changed before debugging anything else.
 
 WHERE IT STANDS
 
-Phase 3 is in progress and is the only irreplaceable work in the project. The
-tool, the API and the footage are all done. What is left is a human marking
-rally boundaries, and the exit condition is 200 boundaries at 150+ per hour with
-the set frozen.
+Phase 3's labeling is done. The set is frozen, 2026-08-14T00:51:14Z, holding 240
+labels of which 200 are rally boundaries and 40 are replay marks, across 5
+sources and 4 distinct matches. 100 rally spans and 20 replay spans, every one
+paired, no duplicate frames, no unclosed spans, no ambiguous marks, checked per
+source. Immutability was proven rather than assumed: after freezing, an insert
+and a delete were each refused by the trigger and the count re-read.
 
-11 labels exist in one open internal set called "rally boundaries": 4 complete
-rallies, 1 replay span, and one start with no end. 278,073 labelable frames are
-fetched, re-encoded and registered across 11 videos, all owned by the labeler's
-profile, worth 288 boundaries at the pessimistic density and 356 at the
-optimistic. 630 tests pass, 0 failed, 0 skipped.
+640 tests pass, 0 failed, 0 skipped. eval_runs is empty, frame_sets is empty,
+src/eval/harness.py does not exist, and claim_gates is seeded with 5 rows and
+must not be edited.
 
-eval_runs is empty, frame_sets is empty, and src/eval/harness.py does not exist.
-claim_gates is seeded with 5 rows and must not be edited.
+Two of Phase 3's three exit conditions are met outright. The third is open and it
+is a judgement rather than more work: see THE ONE THING NOT SETTLED below.
 
 START HERE
 
-Support the labeling and do not get ahead of it. Phase 4 cannot start until the
-set is frozen, and CLAUDE.md says do not start a phase before the previous exit
-condition holds. Concretely, in order:
+1. The throughput exit condition needs a decision from the project owner, not a
+   query. "200 rally boundaries labeled at 150+/hr" never says what counts as
+   active labeling time. Post-fix measurement gives 199.1 boundaries/hr at a 2
+   minute idle cut, 151.8 at 5 and 138.2 at 10. Do not pick the cut that passes:
+   choosing it after seeing the three numbers is exactly the failure hard rule 3
+   describes. Ask, record the answer, and attach the cut to any figure quoted.
 
-1. Ask what is impeding labeling and fix that. The transport was rebuilt last
-   session as a shuttle and the tool now has undo, replay and let marks, but it
-   has had about twenty minutes of real use and that is not much.
+2. Then Phase 2b, the pipeline across the labeled rally spans. This is what the
+   9.3x saving was for and it is now unblocked, because the spans exist. Note
+   the qualification already recorded: the saving assumes replays sit outside
+   rally spans, and rally segmentation has no shot change signal, so it fires
+   inside them.
 
-2. Seed the Phase 4 match tolerance, which is the one Phase 4 decision that
-   should be made now rather than later. Recall and precision need a rule for
-   when a produced boundary counts as matching a labeled one.
-   scripts/segment_clip.py says so in terms: a recall "needs a matching rule
-   fixed in advance and a denominator that includes the boundaries nothing
-   matched, which is Phase 4's job". Hard rule 3's reasoning applies to it
-   exactly as to a claim_gates threshold, so the honest moment to fix it is now,
-   while no result exists to tune it against. Raise it, argue it from the
-   footage rather than from a result, and record it before anything is measured.
+3. Then Phase 4. Two of its inputs are already fixed and must not be re-opened:
+   the match tolerance, seeded before any result existed, and the five examined
+   extents that the frozen frame set has to be built from.
 
-3. Only once the set is frozen: the frozen frame_set, then the harness.
+WHAT PHASE 4 INHERITS, ALREADY DECIDED
 
-THE TRAP THAT MATTERS MOST HERE
+The match tolerance is seeded and fixed, not provisional. A produced boundary
+matches a labeled one when it is the same kind, within 0.6 s (30 frames at 50
+fps, 18 at 30), assigned one to one nearest first. It was set while eval_runs
+was empty and src/eval/harness.py did not exist, which is the property that
+makes it a threshold rather than a dial. The same kind clause is load bearing
+and was measured: the smallest gap between adjacent boundaries of any kind is 32
+frames, so kind blind matching at 30 is ambiguous on 4 of 43 pairs, while the
+nearest same kind neighbour is 398 frames. If it ever changes, both values and
+the reason go in PROJECT-STATE.md and prior figures are restated or withdrawn.
 
-The protocol is fixed and recorded on the label set itself, which is what spec
-section 8 asks for. Do not reopen it mid-set and do not let it drift. A start is
-the racket contact that serves the ball into play. An end is the last contact
-the ball makes with a racket or the table. A replay is not a rally, is marked
-with R, and never reaches the gate. A service let is a rally, is marked with N,
-and does count. Ambiguity is flagged with A rather than guessed.
+The frozen frame set is built from five examined extents, not five whole
+sources. Four sources were labeled end to end; 301@1200-1800 stops at frame
+9,971 of 30,000 because labeling stopped the moment the 200th boundary landed.
+Precision's denominator is what the segmenter produced inside footage a human
+actually watched, and a production in unwatched footage is not a false positive.
+Ending an extent at the last mark is not neutral, it helps precision, and that
+is recorded rather than hidden.
 
-Second trap: labels must come from footage past the head clips. The first 7,851
-frames of 01, 871 of 03 and 6,301 of 10 are rally segmentation's development set.
-The API refuses those frames with a 422, so this is enforced rather than trusted,
-but do not weaken that check to make something convenient.
+Report per source as well as per rally. Hard rule 10 already requires per rally
+because a start and its end are not independent draws. Per source is new, and
+the reason is in the next section.
 
-Third trap, from hard rule 6 and its reasoning: the labeling UI does not render
-model predictions, and GET /label-sets hides external sets by default so the
-labeler cannot see TTHQ's boundaries on footage they are about to label. Both
-are defaults rather than filters somebody remembers to pass. Keep them that way.
+THREE FINDINGS THAT CONSTRAIN HOW PHASE 4 IS READ
 
-DECIDED, DO NOT REOPEN
+Our rally end differs from TTHQ's by a median 15 frames, n=12, range -26 to -4.
+This project marks an end at the last contact with a racket or the table; theirs
+looks like where the ball goes dead, about 0.3 s of flight later. Starts agree
+exactly, median 0.0 over n=12, which settles by measurement the decision to mark
+a start at the racket contact rather than the toss release. Nothing may compare
+this project's end offsets against a TTHQ derived figure without subtracting the
+15 frames. Not correctable and not a defect: the set is frozen, the protocol was
+fixed in advance, and Phase 4's ground truth is these labels.
 
-A boundary is one event, a start or an end, so 200 boundaries is about 100
-rallies; hard rule 10. The rally start is the racket contact, matching TTHQ,
-decided after measuring that their Begin sits a median of 7 frames before the
-first bounce where a toss release predicts 23 and a strike 5; the rules-correct
-toss release was chosen first and reversed, because the segmenter fires at the
-toss and labeling there would have made its boundary offset look good for a
-reason about the definition. Replays are marked but never gated, because there
-is one calibration per video and a replay is a different camera. A label can be
-removed while its set is open, which reads spec section 8's "append-only" as
-"immutable once frozen"; the delete is refused the moment a set is frozen.
-Entry 301 is a fourth clean source and its cleanliness argument is that the ball
-detector never trained on it.
+Source 01 cuts between a close up and the wide angle at the moment the serve is
+struck, which is the exact frame the start protocol names. 03 holds one camera.
+So 01's starts are suspected late, and the segmenter's offsets are predicted to
+be worse on 01 than on 03. That prediction is on record before anything is run,
+which is worth much more than saying it afterwards.
 
-The 150 per hour throughput target is a number to MEASURE, not to assert. It
-does not go in any document until it has been measured on a real human.
-
-TRAPS CARRIED FORWARD
-
-The set has a start at frame 11249 of source 01, the same frame as the preceding
-end, which is almost certainly a double tap of K. Ask before removing it; it is
-the labeler's to judge.
-
-Uplift's heights on broadcast footage are 5 to 72 cm out at annotated contacts,
-which is the largest open question going into Phase 4; do not widen
-CONTACT_TOLERANCE_M, it is a physical bound. There is still no shot change
-signal, so the segmenter cannot tell a replay from live play, and replays are
-7.6 percent of annotated frames against 7.5 percent for rallies. Two
-immutability triggers still read under the caller's RLS. The database password
-is unrotated by a deliberate recorded decision. MIN_SPAN_FRAMES has a physics
-argument for being twice its value and was deliberately not raised.
-
-A range fetch is a different video with its own source_ref, because its frame 0
-is not the cut's frame 0, and its sidecar records the frame count a refetch has
-to reproduce. Do not delete NN_full.mp4 from the data directory: asking the
-server for a range directly fails repeatedly on this network, which is why the
-whole source is kept.
+Uplift's heights on real broadcast footage are 5 to 72 cm out at annotated
+contacts, against 2.7 cm on synthetic input. It cost 11 of 14 bounces on the
+three rallies the pipeline has produced. This is the largest open question going
+into Phase 4. Do not widen CONTACT_TOLERANCE_M; it is a physical bound and
+widening it to recover a count is the thing this project exists to not do.
 
 DO NOT BUILD THE DASHBOARD
 
-Phase 3 before Phase 5 is deliberate. A Next.js app exists now, which is not
-permission to build the analytics surface. Spec section 9 lists eleven routes
-and only /dashboard/label is built. If the two look like one job, say so rather
-than absorbing Phase 5 into this one.
+Spec section 9 lists eleven routes and only /dashboard/label is built. Phase 5
+comes after Phase 4. If a task seems to need the analytics surface, say so
+rather than absorbing Phase 5 into another phase.
 
 TESTS
 
-Write them alongside the code. Never adjust an assertion to match an
-implementation: fix the fixture, and prove which mechanism made a test pass by
-reverting the fix and watching it fail. That mutation check found real things
-last session, including that the API's RLS tests pass for the wrong reason if
-the role switch is removed, which fails silently open rather than erroring.
+Write them alongside the code. Never adjust an assertion to make a test pass:
+fix the fixture, and prove which mechanism made it pass by reverting the fix and
+watching it fail. That mutation check found real things in this project and did
+so again on 2026-08-13.
+
+One class of defect this suite is structurally unable to see, found the hard
+way: TestClient calls the app directly and sends no CORS preflight, so a route
+can be fully tested and still be impossible for the browser to call. DELETE was
+in that state for the whole of the labeling build. If a capability is reached
+through the product rather than through pytest, exercise it that way at least
+once.
 
 RULES IN PLAY
 
-No number in any document before it is measured, and every rate carries a
+No number in any document before it is measured, and no rate without a
 denominator. Never invent a metric. Never echo a secret, including in commit
-messages. Give me a one-line commit message plus the staging command and I run
+messages. Give me a one line commit message plus the staging command and I run
 the commit myself. Raise rather than silently do, and push back on weak
-reasoning; two of my confident claims last session were wrong and were caught by
-measuring rather than reasoning.
+reasoning: several confident calls in this project were wrong and were caught by
+measuring rather than by reasoning.

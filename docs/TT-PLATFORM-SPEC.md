@@ -1075,15 +1075,33 @@ Time box: August window at daily intensity, hard checkpoint at semester start.
       from the camera, which means table keypoint detection, which is not built.
       **This bears on Phase 2b:** the 9.3x saving assumes detection runs only
       inside rally spans and that replays are outside them
-- [ ] **The Phase 4 match tolerance is not seeded.** Recall and precision need a
-      rule for when a produced boundary counts as matching a labeled one, and
-      `scripts/segment_clip.py` says so in terms: a recall "needs a matching
-      rule fixed in advance and a denominator that includes the boundaries
-      nothing matched, which is Phase 4's job". Hard rule 3's reasoning applies
-      to it exactly as it does to a `claim_gates` threshold: fix it before any
-      result is seen, or it becomes a dial that can be turned until recall looks
-      right. Raised 2026-08-13 alongside the rally start definition, because the
-      two interact, and deliberately left rather than settled in passing
+- [x] **The Phase 4 match tolerance is seeded, 2026-08-13.** A produced boundary
+      matches a labeled one when it is the same kind, within 0.6 s, assigned one
+      to one nearest first. Set while `eval_runs` was empty and
+      `src/eval/harness.py` did not exist, which is what makes it a seeded
+      threshold rather than a dial. The same kind clause is load bearing and was
+      measured, not assumed: the smallest gap between adjacent boundaries of any
+      kind is 32 frames, so kind blind matching at 30 frames is ambiguous on 4 of
+      43 adjacent pairs, while the nearest same kind neighbour is 398 frames.
+      Fixed rather than provisional; if it ever changes, both values and the
+      reason go in `PROJECT-STATE.md` and prior figures are restated or
+      withdrawn. See `docs/PROJECT-STATE.md`
+- [ ] **Our rally end differs from TTHQ's by a median 15 frames, by definition.**
+      Measured 2026-08-14 after the freeze, n=12, range -26 to -4. This project
+      marks an end at the last contact the ball makes with a racket or the
+      table; theirs appears to be where the ball goes dead, which is about 0.3 s
+      of flight later. Starts agree exactly, median 0.0 over n=12, so this is a
+      definitional difference rather than inconsistent labeling. **Nothing may
+      compare this project's end offsets against a TTHQ derived figure without
+      subtracting it.** Not correctable: the set is frozen and Phase 4's ground
+      truth is these labels, not TTHQ's
+- [ ] **The Phase 3 throughput exit condition does not define its denominator.**
+      "200 rally boundaries labeled at 150+/hr" does not say what counts as
+      active labeling time. Measured 2026-08-14 on the post-fix half of the
+      session: 199.1 boundaries/hr at a 2 minute idle cut, 151.8 at 5 and 138.2
+      at 10, so the condition passes or fails on a choice nobody has made.
+      Deliberately not chosen after the fact, because that is the failure hard
+      rule 3 describes. Whoever owns the exit condition owns this
 - [ ] **Replay marks exist but nothing consumes them yet.** Phase 3 labels a
       replay span with `payload.replay = true`, excluded from the gate, so that
       Phase 4 can report precision and precision excluding replays, both with
@@ -1096,7 +1114,9 @@ Time box: August window at daily intensity, hard checkpoint at semester start.
       from strike to the receiver's side is closer to twenty, and every
       annotated rally in the corpus except one 6 frame artefact is at least 29.
       Raising it would remove the five short spans on video 10 that land on
-      nothing. It has not been raised, because the reason it came up is that
+      nothing. Its stated precondition now holds: frozen labels exist as of
+      2026-08-14, so Phase 4 can decide it on evidence. It has not been raised,
+      because the reason it came up is that
       those spans were seen, and a parameter changed after seeing what it
       removes is fitted to this footage whatever the argument for it sounds
       like. Phase 4 has frozen labels and can decide it

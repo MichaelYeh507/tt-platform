@@ -64,7 +64,16 @@ def create_app() -> FastAPI:
         CORSMiddleware,
         allow_origins=allowed_origins(),
         allow_credentials=False,
-        allow_methods=["GET", "POST", "OPTIONS"],
+        # Every method a route here serves, and no more. DELETE was missing
+        # until 2026-08-13, which made `DELETE /label-sets/{id}/labels/{id}`
+        # unreachable from a browser while pytest, which calls the app directly
+        # and sends no preflight, went on passing. Both undo and the per-mark
+        # delete failed in the tool with a generic message, because a blocked
+        # preflight makes `fetch` reject rather than return a response.
+        #
+        # Not a wildcard: there is no update route, deliberately, and the
+        # schema's immutability triggers are written on that basis.
+        allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type", "Range"],
         # Without this a cross origin <video> cannot read Content-Range, and
         # seeking silently stops working.

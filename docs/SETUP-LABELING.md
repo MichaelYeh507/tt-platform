@@ -5,6 +5,23 @@ Everything else in spec section 9 is Phase 5 and is not built.
 
 Read `docs/SETUP-GUIDE.md` first for the database and corpus setup this assumes.
 
+**The Phase 3 rally boundary set is frozen** as of 2026-08-14T00:51:14Z, holding
+200 boundaries. Nothing below can add to it or remove from it, and a second set
+is not a way around that: the frozen one is what the harness measures against.
+This document remains the guide to running the tool, which is what the next
+label target, bounces or stroke side, would use.
+
+**Two traps in reading progress**, both hit during the Phase 3 session. The
+progress bar shows a `claim_gates` `min_n` of 100, which is not the 200 boundary
+phase target, so it reads "100 of 100" at the halfway point. And the sidebar's
+`total labels` counts replay marks, which deliberately cannot move the gate, so
+it reaches 200 while the boundary count is lower. The number that matters is the
+one beside the bar.
+
+**If a fix does not appear to take, check the server before the code.** `uvicorn`
+without `--reload` serves whatever it loaded at start, and a stale process cost
+real time here.
+
 ---
 
 ## 1. Configuration

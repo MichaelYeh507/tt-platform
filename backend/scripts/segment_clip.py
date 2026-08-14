@@ -240,6 +240,14 @@ def _boundary_offsets(spans, truth) -> list[int]:
     unmatched ones are visible. This is deliberately not a recall: a recall
     needs a matching rule fixed in advance and a denominator that includes the
     boundaries nothing matched, which is Phase 4's job.
+
+    **The matching rule that was missing is now seeded**, 2026-08-13, before any
+    result existed: same kind, within 0.6 s, assigned one to one. See
+    `docs/PROJECT-STATE.md`. The 100 frames here is **not** that rule and must
+    not be mistaken for it. This function is a shape check on development
+    footage, its window is loose on purpose so that badly placed boundaries stay
+    visible rather than dropping out of the median, and nothing it prints is a
+    rate.
     """
     offsets = []
     for a, b in truth:

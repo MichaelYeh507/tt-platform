@@ -180,9 +180,57 @@ export default function LabelTool({ labelSet, videos }: Props) {
   const targetRef = useRef<number | null>(null);
   const seekingRef = useRef(false);
 
+  // Where to put the playhead once media loads. The media element reloads on a
+  // source change and again whenever a ticket is replaced, and landing on
+  // `firstLabelableFrame` every time would throw away the labeler's position
+  // for a reason that has nothing to do with them.
+  const resumeFrameRef = useRef<number | null>(null);
+
+  // Set while a fresh media ticket is being fetched, so a burst of failed seeks
+  // asks for one ticket rather than one each.
+  const recoveringRef = useRef(false);
+
+  /**
+   * Re-point the element at the same footage with a new ticket, and go back.
+   *
+   * A ticket lives in the `src`, so this reloads the media, which is why
+   * `resumeFrameRef` exists. The expiry slides on use, so an active session no
+   * longer reaches this path at all; a labeler who stops to think for longer
+   * than the lifetime still does.
+   */
+  const recoverMedia = useCallback(async () => {
+    if (!video || recoveringRef.current) return;
+    recoveringRef.current = true;
+    resumeFrameRef.current = frameRef.current;
+    try {
+      const url = await api.mediaUrl(video.id);
+      setMedia({ videoId: video.id, url });
+      say("media reconnected, back where you left it", "warn");
+    } catch (error) {
+      say(
+        error instanceof ApiError
+          ? `could not reconnect the media: ${error.message}`
+          : "could not reconnect the media",
+        "error",
+      );
+    } finally {
+      recoveringRef.current = false;
+    }
+  }, [video, say]);
+
   // A loop rather than a recursive callback, so it does not need to name
   // itself, and so that everything requested while a seek is in flight
   // collapses to the last one instead of being replayed in order.
+  //
+  // **`seekingRef` is a latch held across an await, so whatever it waits on has
+  // to be guaranteed to settle.** It was not until 2026-08-13: `seekToFrame`
+  // resolved only on a `seeked` event, and a seek into footage the element
+  // cannot fetch never fires one. A single such seek left this latch true for
+  // the life of the page, after which every later seek was dropped on the first
+  // line while `goto` went on moving the frame counter. The counter jumped to
+  // the mark and the picture stayed put, `[` and `]` appeared to do nothing,
+  // and play stopped responding because the element was still seeking. Only a
+  // reload recovered it.
   const pump = useCallback(async () => {
     const element = videoRef.current;
     if (!element || seekingRef.current) return;
@@ -191,12 +239,21 @@ export default function LabelTool({ labelSet, videos }: Props) {
       while (targetRef.current !== null) {
         const next = targetRef.current;
         targetRef.current = null;
-        await seekToFrame(element, next, fps);
+        const outcome = await seekToFrame(element, next, fps);
+        if (outcome === "failed") {
+          // Drop the queue rather than retrying into the same wall, and get a
+          // fresh ticket. Returning here still runs the `finally`, so the latch
+          // is released whichever way this exits.
+          targetRef.current = null;
+          setShuttle(0);
+          void recoverMedia();
+          return;
+        }
       }
     } finally {
       seekingRef.current = false;
     }
-  }, [fps]);
+  }, [fps, recoverMedia]);
 
   const goto = useCallback(
     (target: number) => {
@@ -237,15 +294,46 @@ export default function LabelTool({ labelSet, videos }: Props) {
 
   // Forward transport is the element's own playback, which is smooth and does
   // not cost a seek per frame.
+  //
+  // **A rejected `play()` is not always a refusal.** A seek in flight cancels a
+  // pending play request with an `AbortError`, which is what pressing space
+  // straight after `[`, `]` or a click on a mark does, and treating that as a
+  // failure dropped the shuttle back to zero: space looked dead exactly when it
+  // had just been used to jump somewhere. So an abort waits for the seek to
+  // land and asks again, and only a real refusal stops the transport.
   useEffect(() => {
     const element = videoRef.current;
     if (!element) return;
-    if (shuttle > 0) {
-      element.playbackRate = shuttle;
-      void element.play().catch(() => setShuttle(0));
-    } else {
+    if (shuttle <= 0) {
       element.pause();
+      return;
     }
+
+    let cancelled = false;
+    element.playbackRate = shuttle;
+
+    const giveUp = () => {
+      if (!cancelled) setShuttle(0);
+    };
+    const retryWhenSettled = () => {
+      element.removeEventListener("seeked", retryWhenSettled);
+      if (cancelled) return;
+      void element.play().catch(giveUp);
+    };
+
+    void element.play().catch((error: unknown) => {
+      if (cancelled) return;
+      if (error instanceof DOMException && error.name === "AbortError") {
+        element.addEventListener("seeked", retryWhenSettled);
+        return;
+      }
+      giveUp();
+    });
+
+    return () => {
+      cancelled = true;
+      element.removeEventListener("seeked", retryWhenSettled);
+    };
   }, [shuttle]);
 
   // Reverse transport is simulated, because HTML5 video has no negative rate.
@@ -379,9 +467,29 @@ export default function LabelTool({ labelSet, videos }: Props) {
     }
   }, [video, busy, frozen, labelSet.id, kind, ambiguous, replay, isLet, say, refresh]);
 
+  /**
+   * The mark made most recently, which is what undo has to remove.
+   *
+   * Not `labels[labels.length - 1]`, which is what this was until 2026-08-13.
+   * `GET /label-sets/{id}/labels` orders by `frame_idx`, so the last element is
+   * the mark furthest into the source rather than the newest one. The two agree
+   * only while labeling strictly forward, and they stop agreeing the moment the
+   * labeler jumps back to fix something, which is exactly when undo is reached
+   * for. `labeled_at` is what the question is actually about.
+   */
+  const newestLabel = useMemo(
+    () =>
+      labels.reduce<Label | null>(
+        (best, label) =>
+          best === null || label.labeled_at > best.labeled_at ? label : best,
+        null,
+      ),
+    [labels],
+  );
+
   const removeLabel = useCallback(
     async (label?: Label) => {
-      const doomed = label ?? labels[labels.length - 1];
+      const doomed = label ?? newestLabel;
       if (!doomed) {
         say("nothing to undo", "warn");
         return;
@@ -404,12 +512,21 @@ export default function LabelTool({ labelSet, videos }: Props) {
         await refresh();
       } catch (error) {
         say(
-          error instanceof ApiError ? error.message : "could not remove the label",
+          error instanceof ApiError
+            ? error.message
+            : // Not an ApiError means the request never got a response. Until
+              // 2026-08-13 that was the normal case rather than the odd one:
+              // the API's CORS config listed GET, POST and OPTIONS, so the
+              // browser's preflight for DELETE was refused and `fetch` rejected
+              // with a TypeError before anything left the page. No label could
+              // be removed from the tool at all, by undo or by the cross, while
+              // the route itself worked and its tests passed.
+              "could not reach the API to remove the label",
           "error",
         );
       }
     },
-    [labels, frozen, labelSet.id, say, refresh],
+    [newestLabel, frozen, labelSet.id, say, refresh],
   );
 
   const jumpToMark = useCallback(
@@ -573,7 +690,19 @@ export default function LabelTool({ labelSet, videos }: Props) {
                 playsInline
                 preload="auto"
                 className="w-full"
-                onLoadedData={() => goto(firstFrame)}
+                // Back to where the labeler was, not to the top of the source.
+                // This fires on a source change, where `resumeFrameRef` is null
+                // and the first labelable frame is right, and again whenever a
+                // ticket is replaced, where it is not.
+                onLoadedData={() => {
+                  const resume = resumeFrameRef.current;
+                  resumeFrameRef.current = null;
+                  goto(resume ?? firstFrame);
+                }}
+                // A media error is the other way the element stops being able
+                // to fetch bytes. Silence here is what made the failure look
+                // like a frozen tool rather than a lost connection.
+                onError={() => void recoverMedia()}
               />
             ) : (
               <div className="flex aspect-video items-center justify-center text-neutral-500">
@@ -691,12 +820,32 @@ export default function LabelTool({ labelSet, videos }: Props) {
               {isLet ? "let " : ""}
               {kind} <kbd className="ml-1 opacity-60">K</kbd>
             </button>
+            {/*
+              Says which mark it will remove. Undo acting on "the newest" is
+              only unambiguous while labeling forward, and the button used to
+              take the last element of a list ordered by frame index, which is a
+              different mark as soon as the labeler jumps back.
+            */}
             <button
-              onClick={() => void removeLabel()}
-              disabled={frozen || labels.length === 0}
+              onClick={(event) => {
+                void removeLabel();
+                event.currentTarget.blur();
+              }}
+              disabled={frozen || newestLabel === null}
+              title={
+                newestLabel
+                  ? `remove the ${newestLabel.payload.kind} at frame ${newestLabel.frame_idx}, marked most recently`
+                  : "nothing to undo"
+              }
               className="rounded bg-neutral-800 px-3 py-1.5 text-sm text-neutral-300 disabled:opacity-40"
             >
-              undo last <kbd className="ml-1 opacity-60">U</kbd>
+              undo{" "}
+              {newestLabel && (
+                <span className="font-mono text-neutral-500">
+                  {newestLabel.payload.kind} {newestLabel.frame_idx?.toLocaleString()}
+                </span>
+              )}{" "}
+              <kbd className="ml-1 opacity-60">U</kbd>
             </button>
           </div>
 
@@ -746,6 +895,10 @@ export default function LabelTool({ labelSet, videos }: Props) {
                   videos.find((v) => v.id === event.target.value) ?? null;
                 setShuttle(0);
                 setVideo(next);
+                // A new source is not a resume, so the load below lands on the
+                // first labelable frame rather than on a position belonging to
+                // the source being left.
+                resumeFrameRef.current = null;
                 // Never land inside the development head of the new source.
                 setFrame(next?.first_labelable_frame ?? 0);
               }}
@@ -815,9 +968,13 @@ export default function LabelTool({ labelSet, videos }: Props) {
               {labels.map((label) => (
                 <li key={label.id} className="flex items-center gap-1">
                   <button
-                    onClick={() => {
+                    onClick={(event) => {
                       setShuttle(0);
                       goto(label.frame_idx ?? 0);
+                      // Hand the keyboard back. A focused button swallows the
+                      // next space as its own activation, which reads as the
+                      // transport having stopped responding.
+                      event.currentTarget.blur();
                     }}
                     className={`flex flex-1 justify-between rounded px-2 py-1 text-left hover:bg-neutral-800 ${
                       Math.abs((label.frame_idx ?? -1) - frame) <= 2
@@ -843,13 +1000,23 @@ export default function LabelTool({ labelSet, videos }: Props) {
                       {label.frame_idx?.toLocaleString()}
                     </span>
                   </button>
+                  {/*
+                    Removing one mark by name, rather than only being able to
+                    undo the newest. This existed as a bare grey cross that was
+                    effectively invisible against the panel, on a route the
+                    browser was not allowed to call. Both are fixed; this is the
+                    visible half.
+                  */}
                   <button
-                    onClick={() => void removeLabel(label)}
+                    onClick={(event) => {
+                      void removeLabel(label);
+                      event.currentTarget.blur();
+                    }}
                     disabled={frozen}
-                    title="remove this mark"
-                    className="rounded px-1 text-neutral-600 hover:bg-neutral-800 hover:text-rose-400 disabled:opacity-30"
+                    title={`remove this ${label.payload.kind} at frame ${label.frame_idx}`}
+                    className="rounded border border-neutral-700 px-2 py-1 text-xs text-neutral-300 hover:border-rose-500 hover:bg-rose-950 hover:text-rose-300 disabled:opacity-30"
                   >
-                    &times;
+                    remove
                   </button>
                 </li>
               ))}

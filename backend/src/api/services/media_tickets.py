@@ -29,13 +29,12 @@ from __future__ import annotations
 import secrets
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Optional
 
 # Long enough to open a video and start labeling, short enough that a ticket
-# found in a log later is worthless. Seeking reuses the same ticket, so this is
-# not a limit on how long a labeling session can run: the page asks for a new
-# one when it needs one.
+# found in a log later is worthless. Measured from the last use rather than from
+# issue: see `resolve` below.
 TICKET_LIFETIME_S = 15 * 60
 
 # A bound so a long lived process cannot accumulate tickets without limit. Far
@@ -81,11 +80,30 @@ class TicketStore:
     def resolve(
         self, token: str, video_id: str, now: Optional[float] = None
     ) -> Optional[Ticket]:
-        """The ticket if it is valid for this video, else None.
+        """The ticket if it is valid for this video, else None. **Using it renews it.**
 
         Checking the video id matters: without it a ticket for footage the
         holder may see would fetch any video, and `videos` is filtered by RLS
         precisely so that it cannot.
+
+        **The expiry slides, and that was a change made on 2026-08-13 after the
+        fixed one broke labeling.** A ticket lives in the `<video>` element's
+        `src`, so replacing it means re-pointing the element, which reloads the
+        media and drops the playhead. With a fixed lifetime every labeling
+        session therefore died at fifteen minutes: the element could no longer
+        fetch any range it had not already buffered, seeks into unbuffered
+        footage never completed, and the tool went silently unresponsive. That is
+        a hard ceiling of fifteen minutes on a task budgeted at eighty.
+
+        Sliding it keeps the property the fixed lifetime was for. What that
+        property actually is: a ticket found in a log later is worthless. It
+        still is, fifteen minutes after the session that was using it stops. What
+        it is not is a bound on session length, which it was never meant to be
+        and which the module docstring already said it was not.
+
+        A ticket can still do nothing but fetch the bytes of one video that the
+        holder was entitled to see when it was issued, for as long as they are
+        actively watching it.
         """
         now = time.time() if now is None else now
         with self._lock:
@@ -96,7 +114,9 @@ class TicketStore:
                 if now >= ticket.expires_at:
                     self._tickets.pop(token, None)
                 return None
-            return ticket
+            renewed = replace(ticket, expires_at=now + self._lifetime)
+            self._tickets[token] = renewed
+            return renewed
 
     def _sweep(self, now: float) -> None:
         expired = [k for k, v in self._tickets.items() if now >= v.expires_at]

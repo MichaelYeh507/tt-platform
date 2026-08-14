@@ -130,13 +130,13 @@ grants everything.
 
 Do not start a phase before the previous exit condition holds.
 
-| Phase | Exit condition | State as of 2026-08-12 |
+| Phase | Exit condition | State as of 2026-08-14 |
 |---|---|---|
 | 0 unblock | Overlay renders on one clip; `video_list.txt` entries resolve | Closed |
 | 0.5 reproduction | Not in the original plan. Published PCK reproduced on the recovered TTHQ test split | Closed |
 | 1 foundation | `python fetch.py` rebuilds corpus from empty dir; a job runs end to end and writes rows | Closed |
 | 2a pipeline on one clip | One clip produces rallies, bounces in table coordinates, 3D trajectories | **Closed 2026-08-12.** Video 10 produced 4 rallies, 4 trajectories and 3 bounces through the queue |
-| 3 labeling tool | 200 rally boundaries labeled at 150+/hr, set frozen | **In progress.** Tool, API and footage complete: 278,073 labelable frames across 11 registered videos, worth 288 boundaries at the pessimistic density. Labeling began 2026-08-13, 11 labels so far |
+| 3 labeling tool | 200 rally boundaries labeled at 150+/hr, set frozen | **Two of three met, 2026-08-14.** 200 rally boundaries and 40 replay marks across 5 sources and 4 matches; set frozen 00:51:14Z and immutability proven. The rate clears 150 at a 2 and 5 minute idle cut and misses at 10, and the exit condition does not define the cut. Raise it; do not pick the passing one |
 | 2b pipeline at volume | The same pipeline run across the labeled corpus | Not started |
 | 4 measurement | Three numbers exist in `eval_runs` with intervals | Not started |
 | 5 analytics + frontend | A stranger loads a match and sees gated analytics | Not started |
@@ -178,7 +178,7 @@ Write tests alongside the code that produces numbers, not afterward.
 10. Stroke classifier including the facing-away left/right swap
 11. Routes, auth, RLS
 
-The original target was 60 to 80. **630 as of 2026-08-13**, 412 at the Phase 2a close, and the target is
+The original target was 60 to 80. **640 as of 2026-08-14**, 412 at the Phase 2a close, and the target is
 retired rather than restated: it was a floor for "enough tests exist", and items
 3, 6, 8 and 9 turned out to need many small cases each rather than one. Do not
 read the count as progress. `pytest -q` output goes in the README at Phase 6.

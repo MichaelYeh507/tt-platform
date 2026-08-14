@@ -36,29 +36,33 @@ file previously recorded as unmeasured.
 Written 2026-08-13 as a handoff. Everything below this section is the record;
 this is what a new session needs to know before reading it.
 
-**The work in progress is Phase 3 labeling, and it is the only irreplaceable
-work in the project.** The tool, the API and the footage are all done. What is
-left is a human marking rally boundaries.
+**Phase 3 labeling is done except for one judgement.** 200 rally boundaries are
+labeled and the set is frozen, which is two of the three exit conditions. The
+third, 150 an hour, is met at two of three idle cuts and missed at the third, and
+the exit condition does not say which cut it means. That is the open question and
+it belongs to the project owner, not to a query.
 
 | | |
 |---|---|
-| Labels so far | **11**, in one open internal set, `rally boundaries` |
-| Target | 200 boundaries, so about 100 rallies |
+| Labels | **200 rally boundaries and 40 replay marks.** Set frozen 2026-08-14T00:51:14Z |
+| Structure | 100 rally spans and 20 replay spans, every one paired. No duplicate frames, no unclosed spans, no ambiguous marks. Checked per source |
+| Sources | 5 sources across 4 distinct matches: 01, 03, 10, 301, 301@1200-1800. Spec section 11 asks for 3+ |
+| Agreement with TTHQ | starts median **0.0 frames** (range -1 to 3, n=12); ends median **-15.0** (range -26 to -4, n=12), a definitional difference |
+| Throughput | 151.8 boundaries/hr post-fix at a 5 min idle cut, 199.1 at 2 min, 138.2 at 10 min. **The exit condition does not say which** |
 | Footage ready | 278,073 labelable frames, 11 registered videos, all with a labeling copy |
 | Worth | 288 boundaries at the pessimistic density, 356 at the optimistic |
-| Tests | 630 passing, 0 failed, 0 skipped |
+| Tests | 640 passing, 0 failed, 0 skipped |
 | `eval_runs` rows | 0. Phase 4 has not begun and no rate exists anywhere |
 
-**To start labeling again**, from `docs/SETUP-LABELING.md`: activate
-`backend/.venv`, run `uvicorn src.api.app:app --port 8000` and `npm run dev` in
-`frontend/`, then open `http://localhost:3000/dashboard/label`. Do not create a
-second label set; append to the open one.
+**The set is frozen, so there is no labeling to resume.** A second set would not
+be an append and must not be created to work around that. The frame 11249
+duplicate this file used to flag is gone, removed by the labeler once the delete
+path was fixed, and no frame in the frozen set carries two marks.
 
-**One thing to look at first.** The set has a `start` at frame 11249 of source
-01, the same frame as the preceding `end`. That is almost certainly a double tap
-of `K` after the toggle flipped, rather than a rally beginning on the frame the
-last one ended. `U` or the cross in the marks list removes it. It is left in
-place because it is the labeler's to judge, not this file's.
+**Next is Phase 2b**, running the pipeline across the labeled rally spans, then
+Phase 4. Do not start either before reading what the two post-freeze checks
+found, below: the end boundary differs from TTHQ's by definition, and the
+throughput reading depends on a choice nobody has made yet.
 
 **The protocol is fixed and must not drift.** It is recorded on the label set
 itself, which is what spec section 8 asks for, and summarised in
@@ -68,10 +72,22 @@ racket or the table; a **replay is not a rally** and is marked with `R` so it
 never reaches the gate; a **service let is a rally** and is marked with `N`,
 which does count; ambiguity is flagged with `A` rather than guessed.
 
-**Open decisions, both recorded below rather than settled.** The Phase 4 match
-tolerance is unseeded and must be fixed before any result is seen. And uplift's
-heights on real footage remain 5 to 72 cm out at annotated contacts, which is
-the largest open question going into Phase 4.
+**The Phase 4 match tolerance is seeded, 2026-08-13, before any result existed.**
+Same kind, within 0.6 s, assigned one to one. `eval_runs` was empty and
+`src/eval/harness.py` did not exist when it was set, which is the property that
+makes it a seeded threshold rather than a dial. Fixed, not provisional; see the
+section below for the measurement behind it and for what is not claimed about
+the value.
+
+**Still open.** Uplift's heights on real footage remain 5 to 72 cm out at
+annotated contacts, which is the largest open question going into Phase 4. And
+the throughput reading above needs an idle cut chosen by whoever owns the exit
+condition; it is deliberately not chosen here, because picking it after seeing
+the three numbers is the failure hard rule 3 describes.
+
+The TTHQ agreement check was held back until the freeze, on purpose, so that
+showing the labeler their offsets could not have them correct toward it. It ran
+immediately after and its results are above.
 
 ---
 
@@ -83,7 +99,7 @@ the largest open question going into Phase 4.
 | 0.5 reproduction | Closed. PCK reproduced, preprocessing at 1.71x, failure modes characterised |
 | 1 foundation | **Closed 2026-08-11.** Both exit conditions met, below |
 | 2a pipeline on one clip | **Closed 2026-08-12.** The exit condition is met on video 10: rallies, trajectories and bounces, as rows, below |
-| 3 labeling tool | **In progress.** Tool, API and footage complete; labeling began 2026-08-13. 11 labels of a 200 boundary target, so the exit condition is open |
+| 3 labeling tool | **Labeling done, set frozen 2026-08-14.** 200 rally boundaries and 40 replay marks across 5 sources and 4 matches. Two of three exit conditions met; the throughput one turns on an idle cut the condition never defines |
 | 2b pipeline at volume | Not started. Deliberately after Phase 3, for the 9.3x saving, which the replay finding below now qualifies |
 
 **Phase 2 was split on 2026-08-12**, into proving the pipeline on one clip and
@@ -194,10 +210,12 @@ turning every RLS assertion vacuous.
 
 ## Tests
 
-**630 collected. 630 passed, 0 failed, 0 skipped** against the scratch project
+**640 collected. 640 passed, 0 failed, 0 skipped** against the scratch project
 on 2026-08-13, with `TEST_DATABASE_URL` and `TTHQ_ANN_DIR` both set and the
-torch.hub cache present. It was 212 at the Phase 1 close and **412 at the Phase
-2a close on 2026-08-12**. The 218 added by Phase 3 are, roughly: 62 for
+torch.hub cache present. It was 212 at the Phase 1 close, **412 at the Phase
+2a close on 2026-08-12**, and 630 earlier on 2026-08-13. The 10 added since are
+the three labeling defects below: 7 asserting the CORS preflight per method, and
+3 net on media ticket renewal. The 218 added by Phase 3 are, roughly: 62 for
 `fetch.py --range` and the corpus, 31 for token verification, 67 for the
 labeling routes against real Postgres with RLS applied, 24 for the development
 frame window, 22 for the labeling media copies, and 10 for media tickets.
@@ -1549,9 +1567,24 @@ open question going into Phase 4.
 ## Phase 3: the labeling tool, started 2026-08-12
 
 The exit condition is 200 rally boundaries labeled at 150 or more an hour with
-the set frozen. **None of that is met yet.** Labeling began 2026-08-13 and the
-set holds 11 labels: 4 complete rallies, 1 replay span, and one start with no
-end. What exists is the surface, the footage, and the beginning of the work.
+the set frozen. **None of that is met yet.** Labeling began 2026-08-13. The set
+holds **69 paired rally spans, so 138 boundaries, and 11 paired replay spans**,
+across sources 01, 03 and 10, all labeled to their end. Eight sources are
+untouched. Three sources is what spec section 11 asks for; the boundary count is
+69 percent of the way there.
+
+**`claim_gates` min_n is 100 and the phase target is 200, and both were misread
+as done during this session.** They are different things: `min_n` is the point
+below which a Wilson interval swamps the estimate, and 200 is what spec section
+11 asks for, "200+ boundaries across 3+ videos". The tool's progress bar shows
+the gate, so it read "100 of 100" at the halfway point. Separately, the sidebar's
+`total labels` counts replay marks, which deliberately cannot move the gate, so
+it reached 200 when the boundary count was 166. Anyone reading progress off this
+tool needs to know which of the three numbers they are looking at.
+
+No throughput figure is recorded, because the session that produced these ran
+against a tool that stopped working every fifteen minutes; see the defects
+section below.
 
 Before this session `backend/src/api/routes/` was empty, `fastapi` and `uvicorn`
 were in neither requirements file, and `frontend/` held `.env.example` and a
@@ -1868,6 +1901,16 @@ stronger reason to cut locally than the download failures were.
 | 301@1800-2400 | 30,000 | 0 | 30,000 |
 | **total** | | | **278,073** |
 
+**Both figures below are now known to be conservative, measured 2026-08-13 by
+labeling source 01 to its end.** 22 paired rally spans across its 22,150
+labelable frames is **1,007 frames per rally**, against the 1,929 the pessimistic
+column assumes and the 1,563 of the optimistic one. That is the first density
+measured past an annotated section rather than inferred from a match opening,
+and the difference is what the opening contains: intros, warmup and the 15,000
+consecutive rally free frames video 01's own annotated section holds. The
+denominator is one source, so it is a measurement of that footage and not yet of
+the corpus; the remaining sources will either confirm it or not.
+
 At the whole cut density of 1,929 frames per rally that is **288 boundaries**,
 and at the annotated extent reading of 1,563 it is 356. Against a target of 200,
 the pessimistic reading now clears it by 44 percent where three sources alone
@@ -1923,14 +1966,72 @@ contact that sent it there, a ball hit long ends at that racket contact, and a
 point won on the table ends at the final bounce. The ball reaching the floor
 afterwards is not part of the rally.
 
-**Open, and it belongs with this decision: the Phase 4 match tolerance is not
-seeded.** `scripts/segment_clip.py` says so in terms, that a recall "needs a
-matching rule fixed in advance and a denominator that includes the boundaries
-nothing matched, which is Phase 4's job". Hard rule 3's reasoning applies to it
-exactly as it does to a `claim_gates` threshold: it has to be fixed before any
-result is seen, or it becomes a dial that can be turned until recall looks right.
-It was raised alongside the start definition on 2026-08-13 and deliberately left
-for Phase 4 rather than decided in passing.
+### The Phase 4 match tolerance, seeded 2026-08-13 before any result existed
+
+`scripts/segment_clip.py` said in terms that a recall "needs a matching rule
+fixed in advance and a denominator that includes the boundaries nothing matched,
+which is Phase 4's job". Hard rule 3's reasoning applies to it exactly as it does
+to a `claim_gates` threshold: it has to be fixed before any result is seen, or it
+becomes a dial that can be turned until recall looks right. `eval_runs` is empty,
+`src/eval/harness.py` does not exist, and no recall or precision figure has been
+computed anywhere, so this is the last moment it can be set honestly.
+
+**The rule.** A produced boundary matches a labeled boundary when all three hold:
+
+1. they are the **same kind**, a start against a start and an end against an end
+2. they are within **0.6 s**, which is 30 frames at 50 fps and 18 at 30 fps
+3. the assignment is **one to one**, nearest pair first, each boundary used once
+
+Recall is matched labels over all labels; precision is matched productions over
+all productions. Both denominators include the boundaries nothing matched, which
+is the half `segment_clip.py` named as missing.
+
+**Clause 1 is what makes 30 frames safe, and it was measured rather than
+assumed.** Over the 44 rally boundaries labeled on source 01, the smallest
+distance between two adjacent boundaries of any kind is **32 frames**, a start at
+18439 and its end at 18471. Kind blind, a tolerance of 30 puts a single produced
+boundary inside that rally within reach of both its start and its end, and it
+does so on 4 of the 43 adjacent pairs; the largest kind blind tolerance with no
+ambiguity anywhere is 15 frames. Kind aware, the binding quantity is the nearest
+**same kind** neighbour, which is **398 frames** for starts and 506 for ends, so
+the ambiguity limit is about 198 frames and 30 sits far inside it rather than at
+its edge.
+
+**Confirmed against the full frozen set, 4.5x the evidence it was set on.**
+Re-measured across all 200 boundaries before the freeze: the tightest nearest
+same kind neighbour is 4.23 s, on source 03, against 7.96 s when the rule was
+seeded on source 01 alone. That is 7x the tolerance rather than 13x, so the
+headroom shrank as denser footage arrived and is still nowhere near binding; the
+roomiest source is `301@1200-1800` at 36x. The value was not revisited and this
+note is not an argument for revisiting it. It is the check that the clause which
+makes 30 frames safe still holds, run once more on the set the harness will
+actually use.
+
+**Clause 3 exists because precision is a ratio of counts.** Without a one to one
+assignment a single production near two labels is credited twice, which inflates
+recall, and a single label near two productions absolves both, which inflates
+precision. Neither is detectable in the output.
+
+**Clause 2 is stated in seconds because the corpus is not one frame rate.** Ten
+of the eleven registered sources are 50 fps and video 03 is 30. A flat 30 frames
+would be 0.6 s on the ten and 1.0 s on the one, a 1.67x looser physical tolerance
+on 2.9 percent of the labelable frames, chosen by nobody. Offsets are still
+**reported** in frames, which is the unit section 11 asks for; only the tolerance
+converts.
+
+**What is not claimed about the value.** 30 frames was chosen by the project
+owner. This file already records that the segmenter's boundary offsets run at a
+median of 17.5 frames on the head clips, and 30 clears that comfortably, so a
+reader may reasonably ask whether the tolerance was picked to clear a known
+offset. That cannot be disproved and is recorded rather than argued away. What
+can be put beside it: 30 frames is 0.6 s and about a quarter of the median
+labeled rally of 116 frames, and it is far inside the 198 frame ambiguity limit
+rather than at it. Both readings are available to a reader; neither is hidden.
+
+**This is fixed, not provisional.** Changing it after a recall exists would make
+it the dial this section exists to prevent. If it is ever changed, the change,
+its date, its reason and both numbers belong here, and any figure computed under
+the old value has to be restated or withdrawn rather than quietly replaced.
 
 ### A service let is a rally, and a mistake can be removed before freezing
 
@@ -2054,6 +2155,270 @@ database work, because a seeking video makes many range requests a second.
 The ticket store is in memory and therefore per process, which is honest for one
 uvicorn process next to the labeler and would break behind more than one worker.
 Recorded in the module rather than discovered later.
+
+### The set is frozen, and what the two post-freeze checks found
+
+Frozen **2026-08-14T00:51:14Z**, holding 240 labels of which **200 are rally
+boundaries** and 40 are replay marks, across **5 sources and 4 distinct
+matches**: 01 men's doubles, 03 mixed doubles, 10 women's singles, 301 men's
+singles. 100 rally spans and 20 replay spans, every one paired, no duplicate
+frames, no unclosed spans, no ambiguous marks, checked per source.
+
+**Immutability was proven rather than trusted.** After freezing, an insert and a
+delete were each attempted against the set and both were refused by
+`labels_are_immutable_after_freeze` with the message naming the set, and the
+label count was re-read afterwards and is unchanged at 240. Both attempts ran
+inside transactions that were rolled back, so a trigger that had failed to fire
+could not have cost a label either.
+
+### Agreement with TTHQ: starts land on zero, ends differ by definition
+
+`scripts/tthq_agreement.py` against their 24 boundaries past the head clips. All
+24 matched; none of theirs was unmatched. This writes no `eval_runs` row and
+none should exist: 24 is far below the seeded gate of 100 and this is a check on
+the labeler, not a measurement of the segmenter.
+
+| | n | median | range | p10 to p90 |
+|---|---|---|---|---|
+| start | 12 | **0.0 frames** | -1 to 3 | -1 to 1 |
+| end | 12 | **-15.0 frames** | -26 to -4 | -25 to -8 |
+
+**The start result settles the decision it was made to settle.** On 2026-08-13
+the rules correct toss release was chosen and then reversed in favour of the
+racket contact, partly because it matches TTHQ. That was an argument; this is a
+measurement. A median of 0.0 with a 4 frame spread over 12 boundaries is
+agreement, and the failure mode the reversal was guarding against would have
+shown here as a median near -18 at 50 fps, the flight time of a legal toss. It
+does not.
+
+**The end result is a definitional difference and is recorded, not corrected.**
+Our protocol says an end is the last contact the ball makes with a racket or the
+table, whichever is later. Ours sit a median of 15 frames, 0.3 s at 50 fps,
+**earlier** than theirs, which is about the flight time from a last contact to
+the ball going dead against the floor or the net. So the most likely reading is
+that TTHQ marks the end where the ball leaves play and this project marks it at
+the last contact, which is what its protocol note says it does.
+
+**What cannot be distinguished from this data, and is therefore not claimed.**
+The end spread is 22 frames against the start's 4. Two explanations fit and
+nothing here separates them: TTHQ's end may lag by a physically variable amount,
+since a ball into the net dies sooner than one hit long; or our end may simply be
+the harder judgement, since it asks which of a racket contact and a table contact
+came last while the start is one unambiguous event. Both are plausible and the
+data does not choose.
+
+**Nothing is changed in response and nothing could be.** The set is frozen, the
+protocol was fixed in advance, and Phase 4's ground truth is this project's
+labels rather than TTHQ's. What the difference does mean is that **a reader must
+not compare our end offsets against a TTHQ-based figure without subtracting
+this**, and that is why it is written down before Phase 4 runs rather than
+discovered inside it.
+
+### Throughput was measured, and the exit condition does not say what it means
+
+Read from `labels.labeled_at`, which is the only record of when labeling
+happened. **The tool fixes are inside this measurement**, so the session is
+reported in two halves rather than pooled: everything before 19:12Z on
+2026-08-13 ran against a tool whose transport died fifteen minutes into every
+source.
+
+Active time excludes gaps longer than an idle cut, because a gap is the labeler
+stopping rather than slowing. **The cut is reported at three values because it
+moves the answer and no single one is privileged**, and choosing one after seeing
+these numbers would be the same failure hard rule 3 describes for thresholds.
+
+| idle cut | before the fix | after the fix |
+|---|---|---|
+| 2 min | 117.5 boundaries/hr | **199.1** |
+| 5 min | 106.0 | **151.8** |
+| 10 min | 106.0 | **138.2** |
+
+Denominators: 44 rally boundaries in 22 to 25 minutes of active time before,
+156 in 47 to 68 minutes after. Median seconds between marks, which needs no
+threshold at all, is **19 before and 11 after**.
+
+**The tool fixes are worth 1.3x to 1.7x and that is the robust result**, because
+it holds at every cut and the comparison uses one threshold on both halves.
+
+**The exit condition asks for 150 an hour and does not define the denominator.**
+Post-fix labeling clears it at the 2 and 5 minute cuts and misses it at 10. This
+is raised rather than resolved: picking the cut that passes would be choosing the
+number, and it belongs to whoever owns the exit condition rather than to whoever
+ran the query. **No single throughput figure should be quoted from this**, and if
+one ever is, it needs its idle cut attached the way every rate here carries its
+denominator.
+
+### Precision needs an examined extent, and a part labeled source does not have one
+
+Raised 2026-08-13 when the labeler asked whether a source could be left part
+done. Recall and precision do not have the same relationship to partial
+coverage, and treating them as though they do is a quiet way to report a wrong
+number.
+
+**Recall is unaffected.** Its denominator is the boundaries that were labeled,
+so labeling half a source measures the same thing on half the evidence.
+
+**Precision is not.** Its denominator is the boundaries the segmenter produced
+inside the region a human actually examined, and a production that matched
+nothing is a false positive only if somebody looked there and found no rally. A
+production in footage nobody watched matched nothing for a reason that says
+nothing about the segmenter. So **the frozen frame set for Phase 4 must be built
+from examined extents rather than from whole sources**, and the extents have to
+be recorded while the labeler still remembers them.
+
+The direction of the error is worth stating, because the convenient default is
+not neutral. Ending an extent at the last mark **helps** precision: it excludes
+exactly the footage where the segmenter might fire unchecked. Extending it to
+the end of the source hurts precision for the mirror reason. Neither is a
+measurement, which is why the extent is a fact to record rather than a
+convention to pick.
+
+| source | labelable | marked | examined extent |
+|---|---|---|---|
+| source | labelable | marked | examined extent |
+|---|---|---|---|
+| 01 | 7,851 to 30,000 | 8,344 to 29,168 | the full labelable range |
+| 03 | 871 to 9,000 | 931 to 8,800 | the full labelable range |
+| 10 | 6,301 to 15,000 | 7,072 to 14,116 | the full labelable range |
+| 301 | 0 to 30,000 | 98 to 29,582 | the full labelable range |
+| 301@1200-1800 | 0 to 29,999 | 54 to 9,971 | **0 to 9,971**, on the labeler's report |
+
+The first four were labeled to the end and reported finished, so their examined
+extent is the whole labelable range. **`301@1200-1800` is the exception and is
+the reason this table exists.** Labeling stopped there the moment the 200th
+boundary was marked, and the labeler confirmed on 2026-08-13 that they stopped
+watching at the last mark rather than continuing past it. So 20,028 frames of
+that source, 6.7 minutes, were never examined and are outside the evaluation.
+
+**The direction of that choice is stated rather than left implicit.** Ending an
+extent at the last mark is not neutral: it excludes exactly the footage where the
+segmenter might fire unchecked, so it can only help precision. It is used here
+because it is what the labeler reports happened, not because it is the safe
+default, and it is recorded so a reader can see which way the omission points.
+
+Phase 4's frame set is therefore built from these five extents rather than from
+five whole sources.
+
+### Source 01 cuts cameras on the serve, and 03 does not
+
+Observed by the labeler on 2026-08-13 while labeling the two sources back to
+back, and recorded rather than acted on. **Video 01 cuts between a close up and
+the wide angle, and it does so at the moment the serve is struck.** Video 03
+holds one camera, which is what made it noticeably easier to label.
+
+This lands on the exact frame the protocol names. A start is the racket contact
+that serves the ball into play, and on 01 that frame is sometimes the cut
+itself, so the strike may not be visible in the wide shot at all. **The direct
+consequence is a suspected late bias on source 01's starts**, because the
+labeler's best available frame is the first one after the cut rather than the
+contact. Nothing here measures that, and this is not a reason to relabel: it is
+a reason for Phase 4 to report **per source** rather than only pooled, alongside
+the per rally reporting hard rule 10 already requires.
+
+It also predicts, before anything is run, that **the segmenter's boundary
+offsets should be worse on 01 than on 03**. If that turns out to be true it is
+about the footage rather than the method, and saying so afterwards is worth much
+less than saying so now.
+
+**And it is the same missing signal three other findings are about.** There is
+one calibration per video, 13 keypoints from a single frame fitted to the main
+camera, so anything the pipeline computes inside a close up is projected through
+the wrong homography, exactly as recorded for replays. Rally segmentation has no
+shot change signal and speed does not supply one. Table keypoint detection would,
+and it is not built. Nothing is being changed in response; the point of writing
+it down is that Phase 4 will otherwise read a footage property as a method
+property.
+
+Density differs between the two sources by more than 2x and the same caution
+applies: one rally per 20.1 s on 01 against 9.7 s on 03, with median rally
+durations of 2.32 s and 1.38 s. Two sources is not a corpus figure.
+
+### Three defects found by using the tool, 2026-08-13
+
+Reported by the labeler after about twenty minutes of real use, and each turned
+out to be a mechanism rather than a rough edge. All three were invisible to the
+630 tests passing at the time, for reasons worth keeping.
+
+**1. No label could be removed from the browser, by any route.** `create_app`
+set `allow_methods=["GET", "POST", "OPTIONS"]`, so the CORS preflight for
+`DELETE /label-sets/{id}/labels/{id}` was answered **400** and the browser never
+sent the request. Both undo and the per-mark cross failed, and the message the
+labeler saw was the frontend's generic fallback, because a blocked preflight
+makes `fetch` reject with a `TypeError` rather than return a response, so the
+branch that would have named the reason never ran.
+
+The route itself was correct and its tests passed throughout. **`TestClient`
+calls the app directly and sends no preflight**, so the entire suite was
+structurally unable to see this: it proves a route works once called, and the
+defect was that a browser was not allowed to call it. That is the same shape as
+the Phase 1 finding where `python -m src.worker.runner` registered no handlers,
+and the same lesson, which is that a documented capability has to be exercised
+through the path the product actually uses.
+
+Fixed by adding `DELETE`, and by seven tests in `tests/test_api_cors.py` that
+assert the preflight per method rather than the route. **Not a wildcard**: one
+test asserts `PATCH` is still refused, because there is no update route by
+design and the schema's immutability triggers are written on that basis.
+
+**2. A seek that never completed killed the transport for the rest of the
+session.** `seekToFrame` resolved only on a `seeked` event, and two ordinary
+things make that event never arrive: assigning `currentTime` a value the element
+is already at is defined to do nothing, and a seek into footage the element
+cannot fetch leaves it seeking indefinitely. `LabelTool`'s coalescing pump holds
+a one-at-a-time latch across that await, so **one unresolved seek left the latch
+true for the life of the page**, after which every later seek was dropped on the
+first line while `goto` went on moving the frame counter.
+
+The symptom is why it took a human to find. The counter jumped to the mark and
+the picture stayed where it was, so `[` and `]` looked like they did nothing;
+play stopped responding because the element was still seeking and `play()` was
+being cancelled. Nothing errored and only a page reload recovered it.
+
+`seekToFrame` now settles three ways and says which: `seeked`, `already-there`
+for the no-op assignment, and `failed` on a media error or a 2 s timeout. The
+pump treats `failed` as a reason to fetch a fresh media ticket rather than as a
+reason to stop.
+
+**3. The media ticket put a fifteen minute ceiling on a labeling session.**
+`TICKET_LIFETIME_S` was measured from issue, and `api.mediaUrl` asks for a
+ticket once per source change and discards the `expires_in_s` the API returns.
+Fifteen minutes in, every range request 403s, so the element can fetch nothing
+it has not already buffered and defect 2 turns that into a dead tool. Against a
+target that is roughly eighty minutes of labeling, the ceiling is the binding
+constraint on the session rather than an edge case.
+
+**The expiry now slides on use, and that is a change to a constant with a
+recorded rationale.** The property that rationale is actually about is that a
+ticket found in a log later is worthless, and that still holds: a renewed ticket
+dies fifteen minutes after the session using it stops. What it is not, and the
+module docstring already said it was not, is a bound on how long somebody may
+label. A ticket can still do nothing but fetch the bytes of one video its holder
+was entitled to see when it was issued.
+
+`test_an_expired_ticket_does_not_resolve` asserted the old behaviour and was
+**replaced rather than loosened**: the case it was really about, a ticket nobody
+is using, is now its own test, and three more pin renewal, the death of an idle
+renewed ticket, and that renewal does not widen what a ticket can reach. Checked
+by mutation: removing the renewal fails the two new tests and leaves the expiry
+tests passing.
+
+A labeler idle longer than the lifetime still lapses, so the frontend recovers
+rather than relying on the slide. A failed seek or a media error re-issues the
+ticket, and the playhead is restored on reload instead of the element landing
+back on the first labelable frame.
+
+**Two smaller things fixed alongside, both reported as one complaint.** Undo
+took `labels[labels.length - 1]`, and `GET /label-sets/{id}/labels` orders by
+`frame_idx`, so undo removed the mark furthest into the source rather than the
+newest one. The two agree only while labeling strictly forward and stop agreeing
+the moment the labeler jumps back to fix something, which is when undo is
+reached for. It now selects on `labeled_at` and the button names the mark it
+will remove. And the per-mark delete existed as a bare grey cross that was
+effectively invisible against the panel; it is now a labelled control.
+
+**No throughput figure is taken from the session that found these.** It ran
+against a tool that stopped working every fifteen minutes, and 150 an hour is a
+number to measure rather than to assert.
 
 ### Deviation from `src/db.py`: the API pools connections
 

@@ -52,10 +52,62 @@ def test_a_ticket_does_not_work_for_another_video(store):
     assert store.resolve(token, OTHER, now=1000.0) is None
 
 
-def test_an_expired_ticket_does_not_resolve(store):
+def test_an_unused_ticket_expires_on_schedule(store):
+    """Never resolved in between, so nothing renews it."""
     token = store.issue(VIDEO, SUBJECT, now=1000.0)
-    assert store.resolve(token, VIDEO, now=1059.9) is not None
     assert store.resolve(token, VIDEO, now=1060.1) is None
+
+
+def test_using_a_ticket_renews_it(store):
+    """The expiry is measured from the last use, not from issue.
+
+    This replaced a test asserting the opposite on 2026-08-13, because the
+    behaviour it described is what broke labeling. A ticket lives in the
+    `<video>` element's `src`, so replacing one means re-pointing the element,
+    which reloads the media and drops the playhead. A fixed lifetime therefore
+    put a hard fifteen minute ceiling on a labeling session: past it the element
+    could fetch no range it had not already buffered, and a seek into unbuffered
+    footage never completed at all.
+
+    Not loosened. The old assertion is still here, as the test above, for the
+    case it is actually about: a ticket nobody is using.
+    """
+    token = store.issue(VIDEO, SUBJECT, now=1000.0)
+    # A seek at 59 seconds, one second inside the original expiry.
+    assert store.resolve(token, VIDEO, now=1059.0) is not None
+    # Which buys another full lifetime from that moment, so this resolves where
+    # the fixed expiry at 1060 would have refused it.
+    assert store.resolve(token, VIDEO, now=1110.0) is not None
+
+
+def test_a_renewed_ticket_still_dies_when_the_session_stops(store):
+    """Which is the property the short lifetime was ever for.
+
+    A ticket found in a log is worthless once the labeler stops using it. That
+    holds under a sliding expiry; what does not hold, and was never intended to,
+    is a bound on how long somebody may label.
+    """
+    token = store.issue(VIDEO, SUBJECT, now=1000.0)
+    assert store.resolve(token, VIDEO, now=1050.0) is not None
+    assert store.resolve(token, VIDEO, now=1110.1) is None
+
+
+def test_renewal_does_not_widen_what_a_ticket_can_reach(store):
+    """Renewing extends the clock and nothing else.
+
+    Worth pinning separately because the renewal rewrites the stored record, and
+    a `replace` that lost the video id would hand out a ticket good for any
+    video while every expiry test above went on passing.
+    """
+    token = store.issue(VIDEO, SUBJECT, now=1000.0)
+    # Each step is inside the 60 second fixture lifetime, so every one of them
+    # renews rather than expiring, which is the path being checked.
+    for moment in (1000.0, 1050.0, 1100.0, 1150.0):
+        ticket = store.resolve(token, VIDEO, now=moment)
+        assert ticket is not None
+        assert ticket.video_id == VIDEO
+        assert ticket.subject == SUBJECT
+        assert store.resolve(token, OTHER, now=moment) is None
 
 
 def test_an_unknown_ticket_does_not_resolve(store):
