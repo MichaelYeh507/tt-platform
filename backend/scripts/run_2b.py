@@ -39,10 +39,14 @@ declined, leaving the control a habit; this is that habit made mechanical for th
 one run big enough for it to matter. `--allow-battery` overrides it and says so
 in the output.
 
-**Resumable at the level of one job.** Before enqueueing, a kind whose succeeded
-job already covers the same video and frame range is skipped. Nothing is
-recomputed to get back to where a crash left off, which matters when the unit of
-loss is a 134 minute detect job.
+**Resumable at the level of one job, and the two passes resume on different
+questions.** `detect` and `rally` are skipped when a succeeded job covers the
+same video and the same frame range, so nothing is recomputed to get back to
+where a crash left off, which matters when the unit of loss is a 134 minute
+detect job. `uplift` and `bounce` are skipped only when **no work remains**,
+asked with the same query the handler itself selects on. Matching those two on
+job history instead skipped source 10 entirely on 2026-08-14, because it carried
+Phase 2a jobs from three days before its 2b rallies existed.
 """
 
 from __future__ import annotations
@@ -136,14 +140,42 @@ def video_row(source_ref: str) -> dict:
             "in_tthq_split": row[3]}
 
 
-def already_done(video_id: str, kind: str, start: int, end: int) -> str | None:
-    """A succeeded job of this kind over this exact range, if one exists.
+# What each pass two handler selects on. Skipping is decided by asking the same
+# question the handler asks, so the two cannot drift apart.
+REMAINING_SQL = {
+    "uplift": (
+        "select count(*) from rallies r where r.video_id = %s and not exists ("
+        "  select 1 from trajectories t where t.rally_id = r.id)"
+    ),
+    "bounce": (
+        "select count(*) from trajectories t join rallies r on r.id = t.rally_id "
+        "where r.video_id = %s and not exists ("
+        "  select 1 from bounces b where b.rally_id = t.rally_id)"
+    ),
+}
 
-    Matched on the config's own frame range rather than on the kind alone, so a
-    detect job over a different range does not count as covering this one.
-    `uplift` and `bounce` carry no range: they follow the rallies, so any
-    succeeded one for the video counts.
+
+def already_done(video_id: str, kind: str, start: int, end: int) -> str | None:
+    """Why this kind can be skipped for this video, or None if it must run.
+
+    **`detect` and `rally` are matched on the config's own frame range**, so a
+    job over a different range does not count as covering this one. A 300 frame
+    smoke test must never satisfy a 22,149 frame extent.
+
+    **`uplift` and `bounce` are matched on work remaining, not on job history.**
+    They carry no frame range and follow the rallies, and the first version of
+    this function therefore counted any succeeded job for the video. That is
+    wrong, and it was wrong in production on 2026-08-14: video 10 carried uplift
+    and bounce jobs from Phase 2a on 2026-08-12, so pass two skipped it entirely
+    and left 16 of its 20 rallies with no trajectory. A job that ran before the
+    rallies existed cannot have processed them. Both handlers select on what is
+    left to do and raise when there is nothing, so this asks the same question.
     """
+    if kind in REMAINING_SQL:
+        with connect() as conn:
+            remaining = conn.execute(REMAINING_SQL[kind], (video_id,)).fetchone()[0]
+        return None if remaining else f"nothing left for {kind}"
+
     with connect() as conn:
         rows = conn.execute(
             "select id, config from jobs where video_id = %s and kind = %s "
@@ -152,8 +184,6 @@ def already_done(video_id: str, kind: str, start: int, end: int) -> str | None:
         ).fetchall()
     for job_id, config in rows:
         config = config or {}
-        if kind in ("uplift", "bounce"):
-            return str(job_id)
         if (config.get("start_frame") == start
                 and config.get("end_frame") == end):
             return str(job_id)

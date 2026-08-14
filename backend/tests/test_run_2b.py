@@ -138,11 +138,34 @@ class TestResume:
         with self.rows([("job-1", {})]):
             assert run_2b.already_done("v", "detect", 7851, 30000) is None
 
-    def test_uplift_and_bounce_match_on_the_video_alone(self):
-        # Neither carries a frame range: they follow the rallies.
-        with self.rows([("job-9", {})]):
-            assert run_2b.already_done("v", "uplift", 0, 100) == "job-9"
-            assert run_2b.already_done("v", "bounce", 0, 100) == "job-9"
+    def test_uplift_and_bounce_ignore_job_history_entirely(self):
+        """The defect this replaced, which reached production.
+
+        Video 10 carried `uplift` and `bounce` jobs from Phase 2a, three days
+        before Phase 2b produced its rallies. Matching on job history skipped it
+        and left 16 of its 20 rallies with no trajectory. A job that ran before
+        the rallies existed cannot have processed them, so history is not the
+        question: work remaining is. Here nothing is left, so both skip.
+        """
+        with self.rows([(0,)]):
+            assert run_2b.already_done("v", "uplift", 0, 100) == "nothing left for uplift"
+            assert run_2b.already_done("v", "bounce", 0, 100) == "nothing left for bounce"
+
+    def test_uplift_runs_when_a_rally_has_no_trajectory(self):
+        # 16 rallies outstanding, exactly video 10's state after pass one.
+        with self.rows([(16,)]):
+            assert run_2b.already_done("v", "uplift", 0, 100) is None
+
+    def test_bounce_runs_when_a_trajectory_has_no_bounces(self):
+        with self.rows([(3,)]):
+            assert run_2b.already_done("v", "bounce", 0, 100) is None
+
+    def test_the_remaining_queries_match_what_the_handlers_select_on(self, conn):
+        # Executed, not compared to a string. If a handler's selection changes
+        # shape or a column is renamed, this fails rather than the skip rule
+        # quietly answering a different question from the handler.
+        for sql in run_2b.REMAINING_SQL.values():
+            conn.execute(sql, ("00000000-0000-0000-0000-000000000000",))
 
     def test_no_job_at_all_is_not_done(self):
         with self.rows([]):

@@ -57,11 +57,15 @@ START HERE
    row. Run it again with `python scripts/run_2b.py --kinds detect rally` and it
    will skip everything, which is how you check nothing regressed.
 
-   **What is left of 2b is pass two**, `uplift` and `bounce`. They read produced
-   `rallies` and skip anything already carrying a trajectory, so they need no
-   restriction to rally spans and are far cheaper than detection:
-   `python scripts/run_2b.py --kinds uplift bounce`. Expect uplift to be the
-   weak link, for the reason under "what Phase 4 inherits" below.
+   **Pass two is done too, so Phase 2b is closed.** 242 rallies, 242
+   trajectories, 167 bounces. 146 trajectories yielded no bounce, which is
+   mostly the segmenter's over production rather than uplift: spans overlapping
+   a labeled rally yield a bounce 65 of 93 times, spans that do not, 31 of 149.
+   Do not read the 60 percent as a reconstruction failure. Uplift's 5 to 72 cm
+   remains open and unmeasured at volume.
+
+   **Next is Phase 4**, which is where all of this becomes numbers. Nothing in
+   `eval_runs` yet and `src/eval/harness.py` still does not exist.
 
    **That blocker is closed, 2026-08-14.** Source 301 had no table keypoints of
    any kind and `rally.py` cannot run without a pose. Thirteen were hand labeled

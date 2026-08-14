@@ -73,7 +73,7 @@ than a miss recorded honestly.
 | Throughput | **138.2 boundaries/hr post-fix, 129.6 over all 200**, at any idle cut in the 6.0 to 19.9 min plateau. Misses the 150 the condition asks for; waived 2026-08-14. Reproducible from `scripts/labeling_rate.py` |
 | Footage ready | 278,073 labelable frames, 11 registered videos, all with a labeling copy |
 | Worth | 288 boundaries at the pessimistic density, 356 at the optimistic |
-| Tests | **725 passing, 0 failed, 0 skipped** |
+| Tests | **728 passing, 0 failed, 0 skipped** |
 | `eval_runs` rows | 0. Phase 4 has not begun and no rate exists anywhere |
 
 **The set is frozen, so there is no labeling to resume.** A second set would not
@@ -127,7 +127,7 @@ immediately after and its results are above.
 | 1 foundation | **Closed 2026-08-11.** Both exit conditions met, below |
 | 2a pipeline on one clip | **Closed 2026-08-12.** The exit condition is met on video 10: rallies, trajectories and bounces, as rows, below |
 | 3 labeling tool | **Closed 2026-08-14.** 200 rally boundaries and 40 replay marks across 5 sources and 4 matches, set frozen. Two of three exit conditions met; **the throughput one missed at 138.2/hr and waived by the project owner**, below |
-| 2b pipeline at volume | **Pass one done 2026-08-14**: `detect` and `rally` across all five examined extents, 78,943 detections in 5.89 GPU hours. `uplift` and `bounce` not yet run. The 9.3x saving does **not** apply to Phase 4's footage, for the reason in the Phase 2b section |
+| 2b pipeline at volume | **Closed 2026-08-14.** Both passes ran across all five examined extents: 78,943 detections in 5.89 GPU hours, then 242 rallies, 242 trajectories and 167 bounces. The 9.3x saving does **not** apply to Phase 4's footage, for the reason in the Phase 2b section |
 
 **Phase 2 was split on 2026-08-12**, into proving the pipeline on one clip and
 running it at volume once boundaries are labeled. Rallies are 10.7 percent of
@@ -237,24 +237,29 @@ turning every RLS assertion vacuous.
 
 ## Tests
 
-**725 collected. 725 passed, 0 failed, 0 skipped** against the scratch project
+**728 collected. 728 passed, 0 failed, 0 skipped** against the scratch project
 on 2026-08-14, with `TEST_DATABASE_URL` and `TTHQ_ANN_DIR` both set and the
 torch.hub cache present. It was 212 at the Phase 1 close, **412 at the Phase
-2a close on 2026-08-12**, and 640 at the Phase 3 close. The 85 added since are
+2a close on 2026-08-12**, and 640 at the Phase 3 close. The 88 added since are
 Phase 2b: **18** for the labeling rate arithmetic that the throughput waiver
 rests on, **21** for keypoint camera selection including three that pin the
 camera structure of 01, 03 and 10 against the real annotations, **14** for the
 hand labeled keypoint gate, whose central case is that a mirrored table is
-invisible to the reprojection residual, **30** for the run script, and **2** for
+invisible to the reprojection residual, **33** for the run script, and **2** for
 the media resolution defect that stopped the run.
 
-Two of those were written after a defect got through. `run_2b.py` selected a
-`result` column that `jobs` has never had and crashed on it **after** a 38 minute
-detect job had succeeded, and the `detect` handler resolved media through the
-manifest-only resolver. Neither was visible to the suite: one was a string in a
-query no test executed, the other a code path no test reached because every
-earlier detect job used a plain manifest key. Both now have tests that execute
-the thing rather than assert about it, and both were checked by mutation.
+**Eight of those were written after a defect got through, and all three defects
+were invisible to the suite for the same reason: nothing executed the thing.**
+`run_2b.py` selected a `result` column that `jobs` has never had and crashed on
+it after a 38 minute detect job had succeeded. The `detect` handler resolved
+media through the manifest-only resolver, so no range fetched source could be
+detected at all. And the resume rule matched `uplift` and `bounce` on job
+history, which skipped a source carrying Phase 2a jobs and left 16 of its 20
+rallies with no trajectory. One was a string in a query no test ran, one was a
+code path no test reached because every earlier detect job used a plain manifest
+key, and one was a rule that looked right until a source had history older than
+its own rows. Each now has a test that executes the query or reads the source
+rather than asserting about it, and each was checked by mutation.
 
 The 640 figure was measured on 2026-08-13 the same way. It was 630 earlier that
 day, and the 10 added were the three labeling defects below: 7 asserting the CORS
@@ -2962,6 +2967,66 @@ showing the range ref resolves while `corpus.resolve` still raises on it, and on
 structural, reading the handler's own source, because calling `detect` for real
 needs torch and a GPU. Checked by mutation. The `rally` failure beside it was
 purely downstream, with no detections to read.
+
+### Pass two ran, 2026-08-14, and closes Phase 2b's work
+
+`uplift` and `bounce` across the same five sources. Minutes rather than hours,
+because both follow produced rallies rather than frames.
+
+| source | rallies | trajectories | bounces | trajectories with no bounce |
+|---|---|---|---|---|
+| 01 | 58 | 58 | 42 | 35 |
+| 03 | 35 | 35 | 39 | 11 |
+| 10 | 20 | 20 | 13 | 11 |
+| 301 | 92 | 92 | 50 | 63 |
+| 301@1200-1800 | 37 | 37 | 23 | 26 |
+| **total** | **242** | **242** | **167** | **146** |
+
+**Every rally has a trajectory.** 146 of 242 trajectories yielded no bounce,
+which is 60 percent, and the obvious reading is that uplift's height error is
+costing contacts at volume the way it cost 11 of 14 in Phase 2a. **That reading
+is not supported by the split below and is not adopted.**
+
+Trajectories divided by whether their span overlaps a labeled rally at all:
+
+| | trajectories | at least one bounce |
+|---|---|---|
+| overlaps a labeled rally | 93 | **65** |
+| does not | 149 | **31** |
+
+**70 percent against 21 percent.** Most of the no bounce population is the
+segmenter's over production rather than uplift: a crowd shot has no contact to
+find, and 238 spans were produced where 100 were labeled. So the headline 60
+percent is mostly a segmentation fact, not a reconstruction one.
+
+**What this does not establish, and must not be read as.** Overlap is not a
+match: no tolerance has been applied and a span can overlap a labeled rally
+without being it. "At least one bounce" is not a correctness check, since nothing
+here says the contacts found are in the right place or at the right time. And the
+28 of 93 overlapping trajectories that yielded nothing are where the uplift
+question actually lives; this split cannot separate "the heights are too far out"
+from "the span overlaps a rally but is mostly not it". Uplift's 5 to 72 cm on
+real footage remains the largest open question going into Phase 4, unchanged.
+
+**`bounce` does not converge, and that is a property of the handler.** It selects
+trajectories whose rally has no `bounces` row, so the 146 that legitimately
+contain no contact match forever and every run reprocesses them. It is idempotent
+and costs about half a second per source, and the alternative is a skip rule that
+guesses at intent, so it is recorded rather than fixed.
+
+### The resume rule was wrong for pass two, and it cost a source
+
+The first pass two run skipped source 10 entirely, leaving 16 of its 20 rallies
+with no trajectory. `already_done` matched `uplift` and `bounce` on job history,
+and video 10 carries uplift and bounce jobs from **Phase 2a on 2026-08-12**,
+three days before its 2b rallies existed. A job that ran before the rallies
+existed cannot have processed them.
+
+Fixed by asking the question the handlers ask: skip only when no work remains,
+using the same selection each handler uses, so the two cannot drift apart.
+Checked by mutation, and the mutant reproduces the skip. The frame range match
+for `detect` and `rally` is unchanged and was never affected, because those carry
+their range in the config.
 
 ### Three interruptions, none of which cost a completed job
 
