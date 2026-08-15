@@ -1,11 +1,13 @@
-"""Job handlers. Four now: `detect`, `rally`, `uplift` and `bounce`.
+"""Job handlers. Five now: `detect`, `rally`, `uplift`, `bounce` and `pose`.
 
 `detect` shipped in Phase 1, because that phase's exit condition is a job
-running end to end and writing rows. The other three are Phase 2a's exit
+running end to end and writing rows. The next three are Phase 2a's exit
 condition, which asks for one clip to produce rallies, bounces in table
 coordinates and 3D trajectories, and they are in that order for a reason the
 schema enforces: `trajectories.rally_id` and `bounces.rally_id` are `not null`,
 so nothing downstream of segmentation can be written until a rally row exists.
+`pose` was added 2026-08-15 with migration 0006, after the owner chose the
+torchvision engine; it writes model output only and nothing derived from it.
 
 The remaining kinds in the `jobs` check constraint are still deliberately not
 stubbed. A registered handler that silently does nothing would let a job succeed
@@ -575,4 +577,153 @@ def bounce(job: dict) -> dict:
         "trajectories_read": len(trajectories),
         "off_table": sum(1 for r in rows if r[5] is None),
         "per_rally": per_rally,
+    }
+
+
+# ---------------------------------------------------------------- pose
+
+
+def _write_poses(rows: list[tuple]) -> int:
+    """One transaction on a connection opened after inference, like `_write`.
+
+    The same two properties for the same reasons: nothing idle across minutes
+    of torch, and a job that fails partway writes nothing so a requeued attempt
+    cannot duplicate rows. `poses` has no unique constraint to catch it if it
+    did.
+    """
+    if not rows:
+        return 0
+    with connect() as conn:
+        with conn.cursor() as cur:
+            for start in range(0, len(rows), BATCH_ROWS):
+                cur.executemany(
+                    "insert into poses (job_id, frame_idx, person_idx, score, "
+                    "keypoints) values (%s, %s, %s, %s, %s)",
+                    rows[start:start + BATCH_ROWS],
+                )
+        conn.commit()
+    return len(rows)
+
+
+# Frames handed to the engine per call. A memory bound, not a tuning knob: the
+# engine batches internally, and holding a whole range of decoded 1080p frames
+# would be gigabytes.
+POSE_CHUNK_FRAMES = 8
+
+
+@register("pose")
+def pose(job: dict) -> dict:
+    """Run person keypoint detection over a frame range and write poses rows.
+
+    Config, all optional:
+        start_frame, end_frame   frame range, defaults to the whole file
+        frame_stride             process every Nth frame, default 1. Keypoint
+                                 R-CNN is two stage and slow, so a stride is a
+                                 recorded cost decision. A skipped frame gets
+                                 no row rather than an interpolated one.
+        person_score             the engine's person filter, defaulting to the
+                                 engine's own documented default
+
+    Writes the model's output and nothing else: pixel keypoints in COCO order
+    with the raw heatmap score per joint, which is not a probability and is
+    stored untransformed. Frames stay BGR here; the engine owns the RGB
+    conversion, so it happens exactly once.
+    """
+    import cv2
+
+    from src.engines.pose_torchvision import TorchvisionPoseEngine
+
+    config = job.get("config") or {}
+    source_ref, _ = _source_ref(job["id"])
+
+    from src.api.services.media import resolve_source
+
+    path = resolve_source(source_ref, _video_dir())
+    if path is None:
+        raise RuntimeError(
+            f"no local media for {source_ref!r}. Rebuild it with `python fetch.py`."
+        )
+
+    kwargs = {}
+    if "person_score" in config:
+        kwargs["person_score"] = float(config["person_score"])
+    engine = TorchvisionPoseEngine(**kwargs)
+
+    start = int(config.get("start_frame", 0))
+    end = config.get("end_frame")
+    end = int(end) if end is not None else None
+    stride = int(config.get("frame_stride", 1))
+    if stride < 1:
+        raise RuntimeError(f"frame_stride must be at least 1, got {stride}")
+
+    cap = cv2.VideoCapture(str(path))
+    if not cap.isOpened():
+        raise RuntimeError(f"could not open {path}")
+    if start:
+        cap.set(cv2.CAP_PROP_POS_FRAMES, start)
+
+    rows: list[tuple] = []
+    frames: list = []
+    indices: list[int] = []
+    index = start
+    frames_processed = 0
+    people_found = 0
+    # One sample per engine call rather than per frame, so compute_n counts
+    # forward passes. See compute_stats for why the distribution is kept.
+    call_s: list[float] = []
+
+    def flush() -> None:
+        nonlocal people_found
+        if not frames:
+            return
+        _t0 = time.perf_counter()
+        per_frame = engine.keypoints_for(frames, indices)
+        call_s.append(time.perf_counter() - _t0)
+        for found in per_frame:
+            for person_idx, found_pose in enumerate(found):
+                people_found += 1
+                rows.append((
+                    job["id"],
+                    found_pose.frame_idx,
+                    person_idx,
+                    found_pose.score,
+                    json.dumps([
+                        [point.x, point.y, point.score]
+                        for point in found_pose.keypoints
+                    ]),
+                ))
+        frames.clear()
+        indices.clear()
+
+    try:
+        while end is None or index <= end:
+            ok, frame = cap.read()
+            if not ok:
+                break
+            if (index - start) % stride == 0:
+                frames.append(frame)
+                indices.append(index)
+                frames_processed += 1
+                if len(frames) >= POSE_CHUNK_FRAMES:
+                    flush()
+            index += 1
+        flush()
+    finally:
+        cap.release()
+
+    written = _write_poses(rows)
+
+    return {
+        "poses_written": written,
+        "frames_processed": frames_processed,
+        "frames_read": index - start,
+        "people_found": people_found,
+        "frame_stride": stride,
+        "engine": {
+            "model": "keypointrcnn_resnet50_fpn",
+            "weights": "COCO_V1",
+            "person_score": engine.person_score,
+        },
+        "media": path.name,
+        **compute_stats(call_s),
     }

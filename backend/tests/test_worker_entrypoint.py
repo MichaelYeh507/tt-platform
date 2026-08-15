@@ -29,7 +29,7 @@ BACKEND = Path(__file__).resolve().parents[1]
 
 # Every kind the queue can carry, per the `jobs.kind` check constraint minus the
 # two Phase 5 left as interfaces.
-EXPECTED = ("bounce", "detect", "rally", "uplift")
+EXPECTED = ("bounce", "detect", "pose", "rally", "uplift")
 
 
 def run_entrypoint(*args: str) -> subprocess.CompletedProcess:
