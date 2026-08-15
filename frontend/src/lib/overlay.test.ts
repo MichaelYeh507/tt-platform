@@ -19,8 +19,11 @@ import {
   chunkRange,
   fitContain,
   indexByFrame,
+  insideSpan,
+  adjacentSpan,
   pointAtFrame,
   project,
+  stepIntoFrame,
   trailSegments,
 } from "./overlay";
 import type { BallPoint, BounceMark } from "./api";
@@ -151,6 +154,115 @@ describe("activeBounces", () => {
     const active = activeBounces([bounce(50, false)], 50);
     expect(active).toHaveLength(1);
     expect(active[0].bounce.x_px).toBeNull();
+  });
+});
+
+describe("insideSpan", () => {
+  const spans = [
+    { start_frame: 100, end_frame: 200 },
+    { start_frame: 400, end_frame: 450 },
+  ];
+
+  it("finds the span the playhead is in", () => {
+    expect(insideSpan(spans, 150)?.start_frame).toBe(100);
+    expect(insideSpan(spans, 420)?.start_frame).toBe(400);
+  });
+
+  it("includes both ends", () => {
+    expect(insideSpan(spans, 100)).not.toBeNull();
+    expect(insideSpan(spans, 200)).not.toBeNull();
+  });
+
+  /**
+   * The case the suppression exists for.
+   *
+   * Between points the detector still reports a position, because it never
+   * declines to answer, so an overlay that trusted the detection alone would
+   * draw a ball skittering around a crowd shot.
+   */
+  it("returns null between points", () => {
+    expect(insideSpan(spans, 250)).toBeNull();
+    expect(insideSpan(spans, 300)).toBeNull();
+  });
+
+  it("returns null before the first rally and after the last", () => {
+    expect(insideSpan(spans, 0)).toBeNull();
+    expect(insideSpan(spans, 99)).toBeNull();
+    expect(insideSpan(spans, 451)).toBeNull();
+    expect(insideSpan(spans, 99999)).toBeNull();
+  });
+
+  it("returns null when the video has no produced rallies at all", () => {
+    expect(insideSpan([], 150)).toBeNull();
+  });
+});
+
+describe("stepIntoFrame", () => {
+  const byFrame = indexByFrame([
+    { frame_idx: 10, x_px: 100, y_px: 100 },
+    { frame_idx: 11, x_px: 130, y_px: 140 },
+    { frame_idx: 13, x_px: 200, y_px: 200 },
+  ]);
+
+  it("measures the move from the previous frame", () => {
+    expect(stepIntoFrame(byFrame, 11)).toBeCloseTo(50);
+  });
+
+  /** A distance across a gap is not a distance the ball travelled. */
+  it("returns null when the previous frame has no detection", () => {
+    expect(stepIntoFrame(byFrame, 13)).toBeNull();
+  });
+
+  it("returns null when this frame has no detection", () => {
+    expect(stepIntoFrame(byFrame, 12)).toBeNull();
+  });
+
+  it("returns null at the very first frame it knows about", () => {
+    expect(stepIntoFrame(byFrame, 10)).toBeNull();
+  });
+
+  /**
+   * It reports and does not judge. Naming a pixel distance above which a
+   * detection is wrong is a metric definition and belongs to the owner, so the
+   * function has no threshold parameter to pass one through.
+   */
+  it("takes no threshold", () => {
+    expect(stepIntoFrame.length).toBe(2);
+  });
+});
+
+describe("adjacentSpan", () => {
+  const spans = [
+    { start_frame: 100, end_frame: 200 },
+    { start_frame: 400, end_frame: 450 },
+    { start_frame: 900, end_frame: 950 },
+  ];
+
+  it("finds the next rally forward", () => {
+    expect(adjacentSpan(spans, 250, 1)?.start_frame).toBe(400);
+  });
+
+  it("finds the previous rally backward", () => {
+    expect(adjacentSpan(spans, 500, -1)?.start_frame).toBe(400);
+  });
+
+  /** Repeated presses must walk, not stick on the rally already playing. */
+  it("steps past the rally the playhead is sitting at the start of", () => {
+    expect(adjacentSpan(spans, 400, -1)?.start_frame).toBe(100);
+  });
+
+  it("returns null at each end", () => {
+    expect(adjacentSpan(spans, 950, 1)).toBeNull();
+    expect(adjacentSpan(spans, 0, -1)).toBeNull();
+  });
+
+  it("copes with spans arriving out of order", () => {
+    const jumbled = [spans[2], spans[0], spans[1]];
+    expect(adjacentSpan(jumbled, 250, 1)?.start_frame).toBe(400);
+  });
+
+  it("returns null when the video has no produced rallies", () => {
+    expect(adjacentSpan([], 100, 1)).toBeNull();
   });
 });
 

@@ -45,6 +45,40 @@ export const BOUNCE_HOLD_FRAMES = 16;
 /** Frames per fetched window. Must not exceed the API's `MAX_SPAN_FRAMES`. */
 export const CHUNK_FRAMES = 3000;
 
+/** A produced rally span, as the segmenter drew it. Inclusive at both ends. */
+export interface Span {
+  start_frame: number;
+  end_frame: number;
+}
+
+/**
+ * Whether the playhead is inside a produced rally.
+ *
+ * **The overlay is suppressed outside one, and that is a correctness fix rather
+ * than a cosmetic one.** The detector emits a position on every frame it
+ * processes and never declines to answer: measured 2026-08-14 over all 80,936
+ * rows, there are no null coordinates and no `visible = false`. So between
+ * points, on a crowd shot, on a replay wipe or on an empty table, it still
+ * reports a ball somewhere, and the marker skitters around the frame tracking
+ * whatever the model found most ball-like.
+ *
+ * Drawing that is worse than useless. It asserts a ball is at a position when
+ * there is no ball in the picture at all, on the one surface where a viewer
+ * cannot check, and it makes a working tracker look broken.
+ *
+ * What the suppression costs, stated rather than hidden: the spans come from the
+ * segmenter, whose boundary recall is 0.465 and precision 0.195. So the overlay
+ * is now shown where a model believes a rally is. The UI says so. It is a
+ * smaller claim than the one it replaces, which was that a ball was wherever
+ * the detector pointed.
+ */
+export function insideSpan(spans: Span[], frame: number): Span | null {
+  for (const span of spans) {
+    if (frame >= span.start_frame && frame <= span.end_frame) return span;
+  }
+  return null;
+}
+
 /** Which aligned window a frame belongs to. */
 export function chunkIndexFor(frame: number): number {
   return Math.floor(Math.max(0, frame) / CHUNK_FRAMES);
@@ -148,6 +182,57 @@ export function project(
     x: point.x_px * fit.scale + fit.offsetX,
     y: point.y_px * fit.scale + fit.offsetY,
   };
+}
+
+/**
+ * How far the detected position moved between the previous frame and this one.
+ *
+ * Null when either frame has no detection, because a distance across a gap is
+ * not a distance the ball travelled.
+ *
+ * **This is disclosure, not a filter.** The detector is measured at 87.9 percent
+ * within one ball diameter, so roughly one frame in eight the marker is not on
+ * the ball, and a viewer has no way to tell which frame they are looking at.
+ * Showing the step lets them see it: a ball crossing the table moves tens of
+ * pixels per frame, and a marker that jumped hundreds has almost certainly
+ * latched onto something else. `FAILURE-MODES.md` section 2 records what it
+ * latches onto, arena LEDs and a white object at a player's hip.
+ *
+ * Deliberately no threshold and no colour change here. Naming a number above
+ * which a detection is "wrong" is a metric definition, it belongs to the project
+ * owner, and it would have to be seeded before anyone looked at the
+ * distribution. Reporting the quantity needs neither.
+ */
+export function stepIntoFrame(
+  byFrame: Map<number, BallPoint>,
+  frame: number,
+): number | null {
+  const here = byFrame.get(frame);
+  const before = byFrame.get(frame - 1);
+  if (!here || !before) return null;
+  return Math.hypot(here.x_px - before.x_px, here.y_px - before.y_px);
+}
+
+/**
+ * The span nearest to `frame` in `direction`, for jumping between rallies.
+ *
+ * Returns the span the playhead would land in, or null at either end. Used by
+ * the `[` and `]` keys, matching what those keys do in the labeling tool, where
+ * they step between marks.
+ */
+export function adjacentSpan(
+  spans: Span[],
+  frame: number,
+  direction: 1 | -1,
+): Span | null {
+  const ordered = [...spans].sort((a, b) => a.start_frame - b.start_frame);
+  if (direction === 1) {
+    return ordered.find((s) => s.start_frame > frame) ?? null;
+  }
+  // Going back means the start of the span before this one, so that repeatedly
+  // pressing it walks backwards rather than sticking at the current rally.
+  const earlier = ordered.filter((s) => s.start_frame < frame - 1);
+  return earlier.length ? earlier[earlier.length - 1] : null;
 }
 
 /** Index the fetched points once, so lookup during playback is not a scan. */

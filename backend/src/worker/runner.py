@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import os
 import socket
+import sys
 import threading
 import time
 import traceback
@@ -35,10 +36,13 @@ from src.db import connect, database_url, open_connection, require_database_url
 from src.worker import state
 from src.worker.resources import peak_memory, reset_peak
 
-# kind -> handler. A handler takes the job row and returns a dict merged into the
-# job's recorded result, or raises. Phase 2 registers the real ones.
-Handler = Callable[[dict], Optional[dict]]
-HANDLERS: dict[str, Handler] = {}
+# The registry lives in `src.worker.registry`, not here, and that is load
+# bearing rather than tidiness. Under `python -m src.worker.runner` this module
+# is `__main__`, and anything doing `from src.worker.runner import register`
+# imports a second copy of it under the real name, giving two `HANDLERS` dicts.
+# Registrations landed in one and `run_one` read the other. See registry.py.
+# Re-exported so existing callers and tests keep working.
+from src.worker.registry import HANDLERS, Handler, register  # noqa: F401
 
 # What a handler may report about the shape of its inference time, beyond the
 # total. Migration 0003 says why a total is not enough: it cannot tell a job
@@ -48,14 +52,6 @@ HANDLERS: dict[str, Handler] = {}
 COMPUTE_FIELDS = (
     "compute_n", "compute_p50_ms", "compute_p95_ms", "compute_max_ms",
 )
-
-
-def register(kind: str) -> Callable[[Handler], Handler]:
-    def decorator(fn: Handler) -> Handler:
-        HANDLERS[kind] = fn
-        return fn
-
-    return decorator
 
 
 def worker_identity() -> str:
@@ -372,6 +368,23 @@ def main() -> int:
     # than at module scope because handlers pulls in torch and cv2, and the
     # queue tests import this module without wanting either.
     from src.worker import handlers  # noqa: F401
+
+    # A worker with no handlers fails every job it claims. It has shipped that
+    # way twice, and both times the startup line said so and nobody read it, so
+    # refusing to start is what the line should have done in the first place.
+    if not HANDLERS:
+        print(
+            "no handlers registered. The worker would claim jobs and fail every "
+            "one of them. See src/worker/registry.py.",
+            flush=True,
+        )
+        return 1
+
+    # `--check` prints the registry and exits, so a test can run the real
+    # command rather than importing the module and proving nothing.
+    if "--check" in sys.argv:
+        print(f"handlers={sorted(HANDLERS)}", flush=True)
+        return 0
 
     kinds_raw = os.environ.get("WORKER_KINDS")
     kinds = [k.strip() for k in kinds_raw.split(",")] if kinds_raw else None

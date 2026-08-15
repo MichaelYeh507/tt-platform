@@ -220,6 +220,15 @@ measurement; this one gated nothing.
 | 5 analytics + frontend | A **signed in** stranger loads a match and sees gated analytics | **Closed 2026-08-14.** All ten section 9 surfaces built. The condition was restated from "a stranger" because the four evidence tables have no anon select policy, so an anonymous read returns zero rows rather than an error and renders as a project with no measurements. Restatement and cost in `PROJECT-STATE.md` |
 | 6 publish | Fresh clone by a stranger runs in five minutes | Not started |
 
+**A fourth metric was added on 2026-08-15, outside the phase order.**
+`ball_detection_rate` is **0.879** [0.861, 0.894] on **1305 / 1485** annotated
+frames, at a 5 px tolerance which is about one ball diameter, measured against
+TTHQ's own ball annotations on holdout videos 01, 03 and 10. `eval_runs` holds
+58 rows. **Its tolerance was fixed after the ladder of candidate tolerances had
+been computed**, which is the wrong order; the row carries every tolerance in
+its config and a flag saying so, and 5 px is not the flattering choice. Read the
+section in `PROJECT-STATE.md` before quoting it.
+
 Phase 0.5 was inserted deliberately: reproduction fidelity was the cheapest
 number on the board, needing no labeling and no database, so it went ahead of
 Phase 1. The status column is a summary. `docs/PROJECT-STATE.md` is the source.
@@ -265,8 +274,7 @@ Write tests alongside the code that produces numbers, not afterward.
 10. Stroke classifier including the facing-away left/right swap
 11. Routes, auth, RLS
 
-The original target was 60 to 80. **928 backend and 91 frontend as of 2026-08-14**
-after the design pass, 904 and 30 at the Phase 5 close, 840 at the Phase 4 close
+The original target was 60 to 80. **931 backend and 107 frontend as of 2026-08-15**, 904 and 30 at the Phase 5 close, 840 at the Phase 4 close
 and 412 at the Phase 2a close, and the target is
 retired rather than restated: it was a floor for "enough tests exist", and items
 3, 6, 8 and 9 turned out to need many small cases each rather than one. Do not

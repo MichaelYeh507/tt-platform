@@ -58,22 +58,38 @@ file previously recorded as unmeasured.
 
 ## Resume here
 
-Rewritten 2026-08-14 as a handoff, and again later the same day when Phase 4
-closed. Everything below this section is the record; this is what a new session
-needs to know before reading it.
+Rewritten 2026-08-14 as a handoff, again when Phase 4 closed, and again
+2026-08-15 after the design pass. Everything below this section is the record;
+this is what a new session needs to know before reading it.
 
-**Phase 4 is closed and the next thing to build is Phase 5.** Phases 0, 0.5, 1,
-2a, 3, 2b and 4 are all done. `eval_runs` holds **54 rows** where it held zero,
-and this project now has rates. Phase 4 was the checkpoint: stopping here leaves
-a defensible project, which is why it was built before the frontend.
+**Phases 0 through 5 are closed, the design pass has run, and
+`ball_detection_rate` now exists. The next work is Phase 6 publish.** `eval_runs` holds **58 rows**
+where it held zero. Phase 4 was the checkpoint: stopping there leaves a
+defensible project, which is why it was built before the frontend.
+
+**Why `ball_detection_rate` jumped the queue, and what it gave, 2026-08-15.** The
+reconstruction was shown to be broken by three independent measurements and then
+diagnosed: **nine in ten physically impossible 3D steps sit on a 2D detection
+that jumped**, so the fault is the detector rather than uplift. And the ground
+truth for measuring the detector turned out to be on disk already, unread:
+TTHQ's `*_cut_keypoints.csv` carries per frame ball centres, **1,556 of them on
+holdout videos 01, 03 and 10** against a gate of 500 seeded before any result
+existed. It is the cheapest remaining measurement and it is about the stage now
+known to be at fault. Both sections are below.
 
 | Metric | Value | 95 percent interval | n |
 |---|---|---|---|
 | `rally_boundary_recall` | **0.465** | 0.397 to 0.534 | 93 / 200 |
 | `rally_boundary_precision` | **0.195** | 0.162 to 0.233 | 93 / 476 |
 | `rally_boundary_median_offset_frames` | **+12.0** | 8 to 15 | n = 93 |
+| `ball_detection_rate` | **0.879** | 0.861 to 0.894 | 1305 / 1485 |
 
-Both seeded gates ask for 100 and both denominators clear it. The offset is
+Added 2026-08-15: `ball_detection_rate` at a 5 px tolerance, about one ball
+diameter, against TTHQ's own ball annotations on holdout videos 01, 03 and 10.
+Its tolerance was fixed after the ladder was computed and the row says so; the
+full ladder travels in its config. See the section below before quoting it.
+
+Both seeded rally gates ask for 100 and both denominators clear it. The offset is
 signed, produced minus labeled, and censored at the tolerance because it exists
 only for matched pairs. **Never quote any of these without its denominator**, and
 never quote the median without saying it describes the 93 that matched rather
@@ -224,6 +240,9 @@ immediately after and its results are above.
 | 3 labeling tool | **Closed 2026-08-14.** 200 rally boundaries and 40 replay marks across 5 sources and 4 matches, set frozen. Two of three exit conditions met; **the throughput one missed at 138.2/hr and waived by the project owner**, below |
 | 2b pipeline at volume | **Closed 2026-08-14.** Both passes ran across all five examined extents: 78,943 detections in 5.89 GPU hours, then 242 rallies, 242 trajectories and 167 bounces. The 9.3x saving does **not** apply to Phase 4's footage, for the reason in the Phase 2b section |
 | 4 measurement | **Closed 2026-08-14.** Three numbers exist in `eval_runs` with intervals: recall 0.465 [0.397, 0.534] on 200 boundaries, precision 0.195 [0.162, 0.233] on 476 productions, median offset +12 frames on 93 matched pairs. 54 rows against a frozen 78,953 frame set |
+| 5 analytics + frontend | **Closed 2026-08-14.** All ten section 9 surfaces built, with one recorded scope gap |
+| design pass | **Ran 2026-08-14 into 2026-08-15**, before Phase 6 so the demo GIF would not record a prototype. Token layer, primitives, dark by default, and the video overlay that closes the Phase 5 scope gap. The visual direction itself is outstanding and waits on `open-design.ai` |
+| 6 publish | Not started. README, demo GIF, acknowledgements, limitations, test count. Exit condition is a fresh clone by a stranger running in five minutes |
 
 **Phase 2 was split on 2026-08-12**, into proving the pipeline on one clip and
 running it at volume once boundaries are labeled. Rallies are 10.7 percent of
@@ -333,8 +352,8 @@ turning every RLS assertion vacuous.
 
 ## Tests
 
-**928 backend collected. 928 passed, 0 failed, 0 skipped** against the scratch
-project on 2026-08-14 after the design pass, in 219 s, plus **91 frontend
+**931 backend collected. 931 passed, 0 failed, 0 skipped** against the scratch
+project on 2026-08-15 after `ball_detection_rate`, in 251 s, plus **107 frontend
 tests** under vitest. It was 904 and 30 at the Phase 5 close; the design pass
 added **24 backend** for the ball track route and **61 frontend** for the
 palette, the overlay arithmetic and the `Stat` guard.
@@ -800,6 +819,290 @@ not that the ball was lost, and a marker being present is not evidence the ball
 is there. The readout says so. This confirms rather than discovers: migration
 0005 already comments that `detections.visible` is uninformative, and this is
 the same fact reaching a surface a reader looks at.
+
+**Overlay polish, 2026-08-15, in response to that review.** Two additions, both
+chosen because they need no threshold.
+
+**Keyboard control, reusing the labeling tool's vocabulary rather than inventing
+a second one.** Space plays, `J`/`L` shuttle half a second, `,` and `.` step a
+frame and ten with shift, arrows jump a second and five with shift, `[` and `]`
+step between produced rallies, `O` toggles the overlay. `[` and `]` step between
+marks in the labeling tool, so stepping between rallies here is the same idea
+applied to what this page holds. The keys are listed on the page rather than
+left in the source, because a scrubbing shortcut nobody can find is one nobody
+uses. Bound to the window, with inputs and contenteditable handing them back.
+
+**The per frame move, in pixels, in the readout.** `stepIntoFrame` reports how
+far the detected position moved since the previous frame, and null when either
+frame has no detection, because a distance across a gap is not a distance the
+ball travelled.
+
+**This is the honest answer to "one frame in eight the marker is not on the
+ball".** `ball_detection_rate` is a corpus figure and says nothing about the
+frame on screen. A ball crossing the table moves tens of pixels per frame; a
+marker that jumped hundreds has almost certainly latched onto something else,
+and `FAILURE-MODES.md` section 2 records what it latches onto. Showing the
+quantity lets a viewer see which frame they are looking at.
+
+**Deliberately no threshold and no colour change.** Naming a distance above
+which a detection is "wrong" is a metric definition, it belongs to the project
+owner, and it would have to be seeded before anyone looked at the distribution.
+Reporting the quantity needs neither, so the function has no threshold parameter
+to pass one through and a test asserts its arity.
+
+Frontend tests **107**, from 96.
+
+**A second visual review by the owner, 2026-08-15, after the design pass and the
+overlay shipped.** Three verdicts, recorded as given rather than paraphrased into
+agreement:
+
+1. **The 3D scene is still visibly wrong.** Confirmed rather than disputed: the
+   arcs leave the table and dip under the floor because the data does, and
+   nothing is smoothed or clipped. This is the measured state, not a rendering
+   fault, and the section above says why.
+2. **The visual layer still needs work**, to be done with `open-design.ai` or
+   another tool. The design pass delivered the token and primitive layers and
+   the material treatment was left for it; eleven panels are still hand built.
+   The owner asked to be walked through the setup when that work starts.
+3. **The overlay is "semi working".** The owner's phrase, and the fairest
+   summary of it. What is known about why, all measured:
+
+   - It is **bounded by the segmenter**, recall 0.465 and precision 0.195, so it
+     draws nothing on a real rally the segmenter missed and draws over nothing
+     on a span it invented.
+   - The marker is the detector's own output, now measured at **87.9 percent
+     within one ball diameter**, so roughly one frame in eight it is placing the
+     ball somewhere the ball is not.
+   - It covers only footage a detect job has run over, which is not all of any
+     video.
+
+   None of these is a defect in the overlay code. Each is the overlay honestly
+   reporting a component measured to be imperfect, which is the intended
+   behaviour and is also why it does not feel finished.
+
+**The next work is those three, in the owner's order**, with the visual layer
+gated on the design tool being set up.
+
+**`ball_detection_rate` exists, 2026-08-15. The project's fourth measured
+metric, and its first about the detector.**
+
+| stratum | n | rate at 5 px | 95 percent Wilson |
+|---|---|---|---|
+| **pooled** | **1305 / 1485** | **87.88 percent** | **[86.12, 89.44]** |
+| 01 | 771 / 898 | 85.86 | [83.43, 87.98] |
+| 03 | 162 / 180 | 90.00 | [84.75, 93.58] |
+| 10 | 372 / 407 | 91.40 | [88.27, 93.75] |
+
+`eval_runs` holds **58 rows** where it held 54. The gate asks for 500 and the
+denominator clears it three times over.
+
+**The denominator is fixed by the annotation set, not chosen by the model.**
+Every frame TTHQ marks a visible ball on counts, whether the detector did well,
+badly, or flagged nothing. That is deliberately the opposite of upstream's PCK,
+which `REPRO-RESULTS.md` records as dividing by the predictions the model itself
+flagged, and it is why `eligible_n` is null rather than missing.
+
+**The tolerance is 5 px, about one ball diameter.** A ball is 40 mm by ITTF
+2.3.1 and measures **3.5 to 9 px** on this footage, computed through each
+video's own homography. "Within one ball of the truth" is the criterion.
+
+**It was fixed after the full ladder had been computed, which is the wrong
+order, and the disclosure travels in the row.** The ladder was run as a
+diagnostic before any tolerance was named, so nothing could be seeded cleanly
+afterwards. Three things limit what that can do:
+
+  - **5 px is not the flattering choice.** 20 px scores 94.41 percent, 6.5
+    points higher. The criterion was picked for what it means.
+  - **Every tolerance ships inside `config.ladder_hits_by_tolerance_px`**, so a
+    reader substitutes their own in one look. Cherry picking only works when the
+    alternatives are hidden.
+  - **The row carries `tolerance_fixed_after_the_ladder_was_computed: true`.**
+
+Hard rule 3 is not engaged: it governs `claim_gates` thresholds, and `min_n =
+500` is untouched. This is a measurement definition, like the Phase 4 match
+tolerance, which *was* seeded in advance. This one was not, and says so.
+
+**It replicates Phase 0.5.** The reproduction measured 90.85 percent at 10 px
+and 94.21 at 20 px on 743 frames; this gives **91.38** and **94.41** on 1,485
+with overlapping intervals, on a different frame set through the ordinary
+pipeline rather than the reproduction harness.
+
+**An intermediate figure that would have been wrong was caught by its own
+denominator.** Before the extra detect jobs ran, only 348 annotated frames had a
+detection and the rate at 10 px looked like 95.98 percent. On the full 1,485 it
+is 91.38. The 348 were mostly video 01's head clip and were not representative;
+the gate refusing them at 348 of 500 is the mechanism working.
+
+**And the magnitude gap closes.** 5.59 percent of frames land beyond 20 px. An
+isolated bad frame produces two impossible 3D steps, one entering and one
+leaving, so 2 x 5.59 = **11.2 percent** against the **11.0** measured. Errors do
+cluster, so this is a consistency check rather than a proof, but it did not
+reconcile on the unrepresentative subset and does on the full one. The largest
+error is **1720.2 px**, which is the video 01 frame 971 case `FAILURE-MODES.md`
+section 2 records as a row of arena LEDs.
+
+**What made the measurement possible**: 15 narrow detect jobs over 2,003 frames,
+all succeeded, 639.8 s wall, p50 300.3 ms, on AC. `scripts/detect_annotated_frames.py`
+picks the ranges; covering every gap instead would have been 13,177 frames.
+The ground truth is loaded as an **external** label set, frozen on creation
+because it is not this project's to append to, citing the TTHQ archive.
+
+**The worker registered no handlers, for the second time, and the documented
+command was the thing that could not work. Found and fixed 2026-08-15.**
+
+`python -m src.worker.runner` claimed fifteen queued jobs and failed every one
+with `no handler registered for job kind 'detect'`.
+
+**The mechanism is different from the first occurrence and that is the point.**
+In Phase 1 the runner simply never imported `handlers`, and the fix was to add
+the import. The import was present this time. `handlers.py` reached the registry
+with `from src.worker.runner import register`, and under `python -m` the runner
+is `__main__`, so Python imported it a **second time** under its real name to
+satisfy that line. Two module objects, two `HANDLERS` dicts: the decorators
+populated one and `run_one` read the other.
+
+**The fix removes the shape rather than the symptom.** The registry moved to
+`src/worker/registry.py`, a module that can never be `__main__`, and both the
+runner and the handlers import from it. The aliasing still happens and no longer
+matters, because both copies re-export the same dict.
+
+Two smaller changes went with it. `main()` now **exits non zero** when the
+registry is empty, because both incidents printed `handlers=[]` on their own
+startup line and then went on to claim jobs anyway. And `--check` prints the
+registry and exits, so a test can run the real command.
+
+**Neither incident was visible to the suite, for the same reason.** A test that
+does `from src.worker import handlers` imports the runner under its real name
+and never reproduces the `__main__` aliasing at all. `tests/test_worker_entrypoint.py`
+runs the command in a subprocess instead, and adds a structural assertion that
+the registry is not defined in the entry point module, checked by mutation:
+pointing `handlers.py` back at `runner` fails it.
+
+**This is the seventh instance of the defect class the handoff names**, and the
+first where the thing that was not executed was the documented command itself.
+
+**The 3D chaos is inherited from the 2D detector, not manufactured by the lift.
+Measured 2026-08-15, and it needed no ground truth.** Each 3D step was paired
+with the 2D pixel step on the same frame transition, so no pixels to metres
+conversion enters the comparison.
+
+| the 2D step underneath a... | p50 | p90 | max |
+|---|---|---|---|
+| **physically impossible** 3D step | **300.2 px** | 688.6 | 1605.4 |
+| plausible 3D step | **12.9 px** | 45.9 | 302.5 |
+
+**A 23x separation on the median.** Only **328 of 3,021** impossible 3D steps,
+10.9 percent, sit on top of a 2D move under 50 px. So roughly nine in ten
+impossible reconstructed steps are the lift faithfully reporting a detector that
+jumped, and the remaining tenth is where the lift genuinely amplifies.
+
+**The 2D track is mostly sane during play and noise outside it**, which is a
+second, independent reason the overlay is gated to rally spans:
+
+| 2D inter-frame step | n | p50 | p90 | over 800 px |
+|---|---|---|---|---|
+| inside a produced rally | 27,620 | **14.6 px** | 154.5 | 0.66 percent |
+| outside one | 52,410 | **76.5 px** | 828.4 | 10.87 percent |
+
+**This reorders the work.** The reconstruction cannot be fixed by improving the
+lift, because the lift is not where most of the error enters. The detector is,
+and `ball_detection_rate` is the metric that measures it.
+
+**TTHQ ships per frame ball centres, and the detector has been measured against
+them once, in Phase 0.5. What has never existed is an `eval_runs` row for it.**
+
+**A claim written in this file earlier on 2026-08-15 was wrong and is withdrawn
+the same day.** It said the ball annotations "sat unread" and that the project
+had "read past them for months". That is false. `scripts/repro_balldetection.py`
+reads them, and Phase 0.5 used them to reproduce upstream's published PCK on a
+743 frame split, successfully. `scripts/analyze_failures.py` and
+`scripts/tthq_split.py` read them too. What was checked before making the claim
+was one loader, `table_keypoints.py`, which reads only the thirteen table
+keypoints because calibration is all it is for. Reading past them there is
+correct rather than an oversight.
+
+**What is genuinely true, and it is a narrower and better supported thing:**
+
+1. **`eval_runs` holds no row about ball detection.** It holds 18 rows each of
+   `rally_boundary_recall`, `rally_boundary_precision` and
+   `rally_boundary_median_offset_frames`, and nothing else. So
+   `ball_detection_rate` is gated at 0 of 500 and the surfaces that depend on it
+   are gated by construction.
+2. **The reproduction measured 743 frames, not the footage the reconstruction
+   was computed over.** Phase 2b ran across 78,948 frames on five extents. The
+   detector's accuracy on that footage is unmeasured.
+3. **Ground truth for that footage exists**: 9,867 visible ball centres corpus
+   wide, **1,556 on videos 01, 03 and 10**, all `in_tthq_split = 'holdout'`,
+   against a gate of 500 seeded before any result existed.
+
+**And the Phase 0.5 failure investigation already characterised what the paired
+analysis above rediscovered.** `FAILURE-MODES.md` section 2 records that the
+detector fires on "small bright round distractors": a row of arena LEDs at 1720
+px error, a white object at a player's hip at 1194 px, and that gross
+predictions leave the playing area entirely while correct ones occupy a narrow
+band. That is the same phenomenon as a 2D step whose median is 300 px under an
+impossible 3D step. **Two independent routes to one failure mode is stronger
+evidence than either alone**, and it means the diagnosis rests on prior work
+rather than on today's measurement only.
+
+**The owner watched the 3D paths on 2026-08-15 and said the balls fly
+everywhere and look nothing like real trajectories. He is right, the renderer is
+faithful, and this is the third independent confirmation of the same open
+question.** Checked before answering, because "looks wrong" and "is wrong" are
+different claims and only one of them is about uplift.
+
+Coordinate ranges over all 27,623 reconstructed points, against a table 2.74 m
+long, 1.525 m wide and 0.76 m high:
+
+| axis | min | p01 | p50 | p99 | max | in bounds |
+|---|---|---|---|---|---|---|
+| x | -4.04 | -2.53 | -0.14 | 2.81 | 3.99 | ±1.37 |
+| y | -5.17 | -3.39 | -0.18 | 1.94 | 2.89 | ±0.76 |
+| z | -1.10 | -0.75 | 0.30 | 1.17 | 2.22 | 0 to 0.76 |
+
+**A new figure, and it is the most damning one yet: 11.0 percent of consecutive
+point pairs are physically impossible.** 3,021 of 27,381 inter-frame steps
+exceed 0.66 m, which at 50 fps is 33 m/s, the fastest recorded smash. **212 of
+242 paths contain at least one.** The worst single step is **6.06 m in one
+frame, 303 m/s**.
+
+That last number is not new in substance. The `in_flight_speed` work of
+2026-08-14 measured 8.8 percent of raw inter-frame speeds above 40 m/s and a
+worst of 302.94 m/s, and this is the same quantity reached from the other end.
+What is new is that it was found by a person looking at the product rather than
+by a script, which is the third route to the same defect after the 5 to 72 cm
+contact error and the 22.6 percent sub floor rate.
+
+**Nothing is clipped in response and nothing should be.** The scene now states
+the followed path's own count of sub floor points beside it, so a viewer
+watching one rally is told whether this arc is one of the bad ones rather than
+being left to infer it from a corpus wide percentage. Smoothing, clamping to the
+table footprint, or dropping the impossible steps would make the surface look
+correct and would be the exact substitution of appearance for measurement this
+project exists to avoid.
+
+**What this does not tell us is which stage is wrong.** The candidates are
+unchanged: 2D detection error amplified by triangulation, the homography, or
+uplift itself. Separating them needs labeled ball positions, and
+`ball_detection_rate` is gated at 0 of 500. **This remains the largest open
+question in the project and it now has three measurements attached and no fix.**
+
+**The overlay is drawn only inside a produced rally, decided 2026-08-15 after
+the owner watched it.** Between points the marker skittered around the frame.
+The cause is the measurement above: the detector never declines to answer, so on
+a crowd shot, a replay wipe or an empty table it still reports whatever it found
+most ball-like, and the overlay faithfully drew it. That is worse than useless.
+It asserts a ball is at a position when there is no ball in the picture, on the
+one surface where a viewer cannot check, and it makes a working tracker look
+broken.
+
+**The cost, stated rather than absorbed: the overlay is now bounded by a model
+rather than by the footage.** The spans come from the segmenter, whose boundary
+recall is 0.465 and precision 0.195, so a real rally the segmenter missed shows
+no overlay at all and a span it invented shows one over nothing. That is a
+smaller claim than the one it replaces, which was that a ball was wherever the
+detector pointed, and the caption on the surface says which model bounds it.
+`insideSpan` in `lib/overlay.ts` carries the reasoning and its tests.
 
 **The overlay returns counts and never a rate.** `n_frames_with_a_point` over
 `n_frames_requested` would read as `ball_detection_rate`, which asks whether an

@@ -40,3 +40,11 @@ node_modules/
 # Dev server logs. The API is run with --reload during development and its
 # output is a local artefact, never part of the record.
 *.log
+
+# Agent skills. `skills-lock.json` is committed because it is provenance: the
+# source repo, the skill path and a content hash, which is what makes a fetch
+# reproducible. The vendored skill bodies under .agents/ are the bytes, and are
+# refetched with `npx skills add` rather than committed. Same argument as hard
+# rule 4 makes about video and model weights.
+.agents/
+.claude/

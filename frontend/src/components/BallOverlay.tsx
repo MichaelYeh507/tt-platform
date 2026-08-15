@@ -32,9 +32,12 @@ import {
   activeBounces,
   fitContain,
   indexByFrame,
+  insideSpan,
   pointAtFrame,
   project,
+  stepIntoFrame,
   trailSegments,
+  type Span,
 } from "@/lib/overlay";
 
 /** Read once per draw. A CSS variable is the single source for these colours. */
@@ -54,11 +57,31 @@ export interface OverlayFrameState {
   hasPoint: boolean;
   /** Bounces currently on screen, including ones with no pixel to draw at. */
   bouncesInView: number;
+  /**
+   * Whether the playhead is inside a produced rally.
+   *
+   * False between points, and nothing is drawn there. See `insideSpan` in
+   * `lib/overlay.ts` for why that is a correctness fix rather than a tidy up.
+   */
+  insideRally: boolean;
+  /**
+   * How far the detected position moved since the previous frame, in source
+   * pixels, or null when either frame has no detection.
+   *
+   * Reported rather than judged. The detector is 87.9 percent within one ball
+   * diameter, so about one frame in eight the marker is not on the ball, and
+   * this is the only per frame signal a viewer has for which frame they are
+   * looking at. There is no threshold here and no colour change: naming a
+   * distance above which a detection is wrong is a metric definition and
+   * belongs to the project owner.
+   */
+  stepPx: number | null;
 }
 
 export function BallOverlay({
   videoRef,
   track,
+  spans,
   fps,
   enabled = true,
   onFrame,
@@ -66,6 +89,14 @@ export function BallOverlay({
   videoRef: React.RefObject<HTMLVideoElement | null>;
   /** The window covering the current playhead, or null while it loads. */
   track: BallTrack | null;
+  /**
+   * The rally spans produced for this video. The overlay draws only inside one.
+   *
+   * Passing an empty array suppresses the overlay entirely, which is the right
+   * behaviour for a video the segmenter produced nothing for: there is no
+   * evidence about where a rally is, so there is nothing to draw over.
+   */
+  spans: Span[];
   fps: number;
   enabled?: boolean;
   /**
@@ -115,6 +146,25 @@ export function BallOverlay({
       const colour = tokens(canvas);
 
       const index = byFrame.current;
+      const rally = insideSpan(spans, frame);
+
+      // Between points the detector still reports a position, because it never
+      // declines to answer. Drawing it puts a ball on a crowd shot.
+      if (!rally) {
+        const now = performance.now();
+        if (onFrame && now - lastReport.current > 80) {
+          lastReport.current = now;
+          onFrame({
+            frame,
+            hasPoint: false,
+            bouncesInView: 0,
+            insideRally: false,
+            stepPx: null,
+          });
+        }
+        return;
+      }
+
       const segments = trailSegments(index, frame);
       const current = pointAtFrame(index, frame);
 
@@ -196,10 +246,12 @@ export function BallOverlay({
           frame,
           hasPoint: current !== null,
           bouncesInView: activeBounces(track.bounces, frame).length,
+          insideRally: true,
+          stepPx: stepIntoFrame(index, frame),
         });
       }
     },
-    [videoRef, track, fps, enabled, onFrame],
+    [videoRef, track, spans, fps, enabled, onFrame],
   );
 
   useEffect(() => {

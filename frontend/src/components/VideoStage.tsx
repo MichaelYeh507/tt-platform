@@ -22,13 +22,14 @@
  *     overlapping jobs and the overlay silently picks the newest.
  */
 
-import { useCallback, useRef, useState } from "react";
-import { Circle, CircleDot, Crosshair, Layers } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Circle, CircleDot, Crosshair, Layers, PauseCircle } from "lucide-react";
 
 import { BallOverlay, type OverlayFrameState } from "@/components/BallOverlay";
 import { Badge, Button } from "@/components/ui";
 import type { BallTrack, Rally } from "@/lib/api";
-import { formatTimecode } from "@/lib/frames";
+import { adjacentSpan, type Span } from "@/lib/overlay";
+import { formatTimecode, frameToTime } from "@/lib/frames";
 import { useBallTrack } from "@/lib/useBallTrack";
 
 function Readout({
@@ -61,35 +62,132 @@ export function VideoStage({
   videoId,
   fps,
   selected,
+  spans,
   videoRef,
+  onFrameChange,
 }: {
   mediaUrl: string | null;
   videoId: string | null;
   fps: number;
   selected: Rally | null;
+  /** Produced rally spans for the loaded video. The overlay draws inside one. */
+  spans: Span[];
   videoRef: React.RefObject<HTMLVideoElement | null>;
+  /** Lifted so the 3D scene can follow the same playhead. Throttled. */
+  onFrameChange?: (frame: number) => void;
 }) {
   const [state, setState] = useState<OverlayFrameState>({
     frame: 0,
     hasPoint: false,
     bouncesInView: 0,
+    insideRally: false,
+    stepPx: null,
   });
   const [showOverlay, setShowOverlay] = useState(true);
   const { track, loading } = useBallTrack(videoId, state.frame);
 
   // The callback identity has to be stable or the draw loop tears down and
   // rebuilds on every report, which is a subscription churn at 12 Hz.
-  const onFrame = useCallback((next: OverlayFrameState) => {
-    setState((previous) =>
-      previous.frame === next.frame
-        && previous.hasPoint === next.hasPoint
-        && previous.bouncesInView === next.bouncesInView
-        ? previous
-        : next,
-    );
-  }, []);
+  const onFrame = useCallback(
+    (next: OverlayFrameState) => {
+      setState((previous) =>
+        previous.frame === next.frame
+          && previous.hasPoint === next.hasPoint
+          && previous.bouncesInView === next.bouncesInView
+          && previous.insideRally === next.insideRally
+          && previous.stepPx === next.stepPx
+          ? previous
+          : next,
+      );
+      onFrameChange?.(next.frame);
+    },
+    [onFrameChange],
+  );
 
   const containerRef = useRef<HTMLDivElement | null>(null);
+
+  /**
+   * The same keys the labeling tool uses, because a person who has learned one
+   * surface of this product should not have to learn a second vocabulary for
+   * the other. `[` and `]` step between rallies here where they step between
+   * marks there, which is the same idea applied to what this page holds.
+   *
+   * Bound to the window rather than to the video element: the element only has
+   * focus after a click, and an analyst who has just scrolled expects the keys
+   * to work. An input or textarea having focus hands the keys back.
+   */
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const video = videoRef.current;
+      if (!video) return;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === "input" || tag === "textarea" || target?.isContentEditable) {
+        return;
+      }
+
+      const step = (frames: number) => {
+        video.pause();
+        video.currentTime = Math.max(0, frameToTime(state.frame + frames, fps));
+      };
+      const seekToSpan = (direction: 1 | -1) => {
+        const span = adjacentSpan(spans, state.frame, direction);
+        if (span) {
+          video.pause();
+          video.currentTime = frameToTime(span.start_frame, fps);
+        }
+      };
+
+      switch (event.key.toLowerCase()) {
+        case " ":
+          event.preventDefault();
+          if (video.paused) void video.play();
+          else video.pause();
+          break;
+        case "j":
+          event.preventDefault();
+          video.playbackRate = 1;
+          step(-Math.round(fps / 2));
+          break;
+        case "l":
+          event.preventDefault();
+          video.playbackRate = 1;
+          step(Math.round(fps / 2));
+          break;
+        case ",":
+          event.preventDefault();
+          step(event.shiftKey ? -10 : -1);
+          break;
+        case ".":
+          event.preventDefault();
+          step(event.shiftKey ? 10 : 1);
+          break;
+        case "arrowleft":
+          event.preventDefault();
+          step(-Math.round(fps * (event.shiftKey ? 5 : 1)));
+          break;
+        case "arrowright":
+          event.preventDefault();
+          step(Math.round(fps * (event.shiftKey ? 5 : 1)));
+          break;
+        case "[":
+          event.preventDefault();
+          seekToSpan(-1);
+          break;
+        case "]":
+          event.preventDefault();
+          seekToSpan(1);
+          break;
+        case "o":
+          event.preventDefault();
+          setShowOverlay((on) => !on);
+          break;
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [videoRef, fps, spans, state.frame]);
 
   return (
     <div className="overflow-hidden rounded-panel border border-line bg-black shadow-e3">
@@ -106,6 +204,7 @@ export function VideoStage({
             <BallOverlay
               videoRef={videoRef}
               track={track}
+              spans={spans}
               fps={fps}
               enabled={showOverlay}
               onFrame={onFrame}
@@ -122,7 +221,18 @@ export function VideoStage({
                 <Badge tone="mono" size="sm">
                   {formatTimecode(state.frame / fps)}
                 </Badge>
+                {showOverlay && !state.insideRally && (
+                  <Badge
+                    tone="neutral"
+                    size="sm"
+                    title="The playhead is not inside a rally the segmenter produced. The detector still reports a position here, because it never declines to answer, so drawing it would put a ball on a crowd shot."
+                  >
+                    <PauseCircle className="size-3" aria-hidden />
+                    between points
+                  </Badge>
+                )}
                 {showOverlay
+                  && state.insideRally
                   && (state.hasPoint ? (
                     <Badge tone="accent" size="sm">
                       <CircleDot className="size-3" aria-hidden />
@@ -167,7 +277,11 @@ export function VideoStage({
         <Readout label="Rally">
           {selected ? `${selected.source_ref} · ${selected.start_frame}` : "none"}
         </Readout>
-        <Readout label="Bounces in view">{state.bouncesInView}</Readout>
+        <Readout label="Moved since last frame" tone={state.stepPx === null ? "quiet" : "normal"}>
+          {state.insideRally && state.stepPx !== null
+            ? `${state.stepPx.toFixed(0)} px`
+            : "-"}
+        </Readout>
         <Readout label="Detected in window" tone="quiet">
           {track
             ? `${track.n_frames_with_a_point.toLocaleString()} of ${track.n_frames_requested.toLocaleString()} frames`
@@ -188,7 +302,28 @@ export function VideoStage({
         </Readout>
       </div>
 
-      <p className="border-t border-line bg-surface-1 px-4 pb-3 text-[11px] leading-relaxed text-ink-faint">
+      {/* Discoverable rather than secret. An analysis tool whose shortcuts are
+          only in the source is a tool nobody scrubs frame by frame with. */}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line bg-surface-1 px-4 py-2 text-[10px] text-ink-faint">
+        {[
+          ["space", "play"],
+          ["J / L", "half second"],
+          [", .", "frame"],
+          ["shift , .", "10 frames"],
+          ["arrows", "second"],
+          ["[ ]", "rally"],
+          ["O", "overlay"],
+        ].map(([keys, what]) => (
+          <span key={keys} className="inline-flex items-center gap-1.5">
+            <kbd className="rounded border border-line bg-fill px-1.5 py-0.5 font-mono text-[10px] text-ink-muted">
+              {keys}
+            </kbd>
+            {what}
+          </span>
+        ))}
+      </div>
+
+      <p className="border-t border-line bg-surface-1 px-4 pb-3 pt-3 text-[11px] leading-relaxed text-ink-faint">
         The marker is the detector&apos;s own output on the frame being shown, at
         the position it recorded, and where a frame has none the overlay draws
         nothing rather than interpolating a plausible one.{" "}
@@ -198,8 +333,14 @@ export function VideoStage({
         Measured 2026-08-14: the detector emits a position on every frame it
         processes, with no null coordinates anywhere in the 80,936 rows and{" "}
         <code className="font-mono">visible</code> true on all of them, so it
-        never declines to answer. A gap therefore means no detect job covered
-        that footage, not that the ball was lost. Whether an emitted position is{" "}
+        never declines to answer. That is why the overlay is drawn{" "}
+        <strong className="font-medium text-ink-muted">
+          only inside a rally the segmenter produced
+        </strong>
+        : between points it would otherwise track whatever the model found most
+        ball-like on a crowd shot. Those spans come from a segmenter measured at
+        0.465 boundary recall and 0.195 precision, so what you are seeing is
+        bounded by a model rather than by a human. Whether an emitted position is{" "}
         <em>correct</em> is{" "}
         <code className="font-mono">ball_detection_rate</code>, gated at 0 of 500
         labels. The two counts above are coverage and are not divided, because

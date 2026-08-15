@@ -1,93 +1,75 @@
-# Open Design: setup, guards, and the brief
+# The design tool: what was tried, the guards, and the brief
 
-Written 2026-08-14, at the start of the design pass. Delete it when the pass
-closes; like every handoff file in this repo it describes one moment.
+Written 2026-08-14 for Open Design, rewritten 2026-08-15 when that was abandoned
+and **MagicPath** was chosen. Delete it when the design pass closes; like every
+handoff file here it describes one moment.
 
-Two things live here. The first half is how to get the tool running on this
-machine. The second half is what to tell it, and what it must not touch.
-
-**Read the guards before the first run, not after.** It writes into this
-repository directly. That is the whole reason it was chosen over a cloud mockup
-tool, and it is also the entire risk.
+The guards and the brief in sections 2 to 4 are **tool agnostic** and survive
+whichever tool is in use. Only section 1 changes.
 
 ---
 
-## 1. What it actually is
+## 1. Which tool, and the two that did not work
 
-From its own site, fetched 2026-08-14: an Apache-2.0, local first workspace that
-"turns the coding agent you already run into a design engine", where "the minimum
-is a local daemon plus an agent". BYOK, so it talks to your provider directly and
-has no server of its own.
+**Chosen 2026-08-15: MagicPath, through the `magicpath-ai` CLI.**
 
-**The direction of control is the part worth being clear about.** Open Design
-drives a coding agent. A coding agent does not drive Open Design. When you run
-it, it opens its own agent session against this repo. That session is not the one
-you are reading now, it does not inherit this conversation, and the only context
-it gets is what you point it at. Section 3 is that pointing.
-
-It also installs an MCP server into Claude Code, `od mcp install claude`, which
-is the one path that runs the other way round. Nothing in this document depends
-on that.
-
----
-
-## 2. Setup
-
-**Preconditions, measured on this machine 2026-08-14 rather than assumed:**
-
-| Requirement | They ask for | This machine has |
-|---|---|---|
-| Node | `~24`, and Node 22 is called out as unsupported | **v26.7.0** |
-| pnpm | `10.33.x` | **absent** |
-| corepack | used to enable pnpm | **absent** |
-| git | any | 2.55.0.windows.3 |
-
-Two of those need action and one is a question.
-
-**Node 26 is newer than the pin, not older.** A `~24` pin usually means 24.x
-exactly, so 26 may be refused by an engines check or may work fine. Try it as is.
-If the install refuses, install Node 24 beside it with `nvm-windows` rather than
-downgrading the system Node, because `frontend/` builds against what is there now
-and this repo should not be the thing that moves.
-
-**`od` is already taken on this machine.** Their README warns that `/usr/bin/od`
-can win on PATH, and here it does: in Git Bash, `type -a od` returns
-`/usr/bin/od` three times over, which is the octal dump utility and not their
-CLI. So call their binary by an explicit path, or use the config snippet their UI
-offers, rather than typing a bare `od`. A bare `od mcp install claude` on this
-machine will hand your arguments to a hex dumper.
-
-**Install.** Their quickstart and their README disagree slightly on the run
-command, so both are recorded rather than one being picked:
+Installed as an agent skill:
 
 ```bash
-git clone https://github.com/nexu-io/open-design
-cd open-design
-corepack enable && pnpm install     # or: npm i -g pnpm@10.33.2 && pnpm install
-pnpm tools-dev run web              # README
-pnpm tools-dev                      # quickstart
+npx skills add https://github.com/magicpathai/agent-skills --skill magicpath
 ```
 
-Healthy output looks like a daemon and a web listener coming up together. The
-quickstart names `http://127.0.0.1:17456` for the daemon and
-`http://127.0.0.1:17573` for the UI, while the README says "development ports are
-allocated dynamically unless you pass explicit port flags", so **read the ports
-off your own terminal rather than off this page**.
+It lands in `.agents/skills/magicpath`, symlinked for Claude Code, and declares
+`allowed-tools: Bash(npx -y magicpath-ai *)`, so it constrains itself to one
+command family. Authentication is `npx -y magicpath-ai login`, a browser flow the
+user has to run. Confirmed working 2026-08-15, CLI v2.6.1.
 
-Note what is already listening here before you start, so a port clash is
-recognisable rather than mysterious: `3000` is `next dev`, `8000` is the backend
-uvicorn.
+**Why it fits this repo better than the alternatives.** Its canvas template is
+**Tailwind v4, CSS first, `@theme inline` in `index.css`, and no
+`tailwind.config.js`**, which is exactly this project's setup. The portability
+worry that shaped the earlier brief, that generated code would assume Tailwind v3
+plus a `shadcn init` this repo does not have, mostly disappears.
 
-**Point it at this repo:** `C:\dev\tt-platform`. Their docs describe cloning
-their own repository as the happy path and say little about attaching an existing
-project, so this is the step most likely to need improvisation. If it will only
-work inside its own workspace, have it write into a scratch directory and port
-the result across by hand rather than loosening any guard below to fit its
-defaults.
+**The direction that matters is the less obvious one.** `add` and `inspect` pull
+prebuilt components from their registry into `src/components/magicpath/`, which
+is probably not useful here because these surfaces are domain specific. What is
+useful is **bringing this repository's UI onto their canvas**, restyling it where
+it can be seen, and bringing it back; the skill documents that flow under
+"Bring an existing repository into MagicPath" and
+`references/using-magicpath-designs-in-local-code.md`.
+
+**Two risks to hold.**
+
+  - The install reported **Socket: 1 alert** and **Snyk: Med Risk**, and the
+    installer's own closing line is "review skills before use; they run with full
+    agent permissions". The skill was read before use. Its mitigations are the
+    `allowed-tools` constraint and that everything runs through a published npm
+    CLI rather than arbitrary scripts. That is better than nothing and it is not
+    a clean bill of health.
+  - **`add` installs npm dependencies.** Run `add --dry-run` and show the user
+    what it wants before anything lands in `package.json`.
+
+**Open Design was abandoned 2026-08-15.** Recorded so nobody re-derives it. The
+source build needs Node `~24` against this machine's v26.7.0 and a pnpm that is
+not installed. The desktop installer, `open-design-0.19.2-win-x64-setup.exe`, is
+**completely unsigned**, `Get-AuthenticodeSignature` returns `NotSigned`, so
+Windows SmartScreen blocks it with no publisher identity to attach reputation
+to. Its SHA256 was verified byte identical to the official GitHub release for
+tag `open-design-v0.19.2`, so the download was genuine, but the owner could not
+get it installed and found poor reviews of the product. One durable fact from
+it: **Open Design drives a coding agent rather than being driven by one**, so it
+could never have appeared as a callable tool in a session.
+
+**Claude Design was examined and set aside.** `/design-sync` is explicit
+invocation only and its tooling is a **sync** surface: it pushes a local
+component library up to a claude.ai design system project and reads it back. It
+is a good home for `components/ui/` and a good gallery to judge the primitives
+in, but nothing in it generates a visual direction. `list_projects` returned
+empty, so nothing exists there yet.
 
 ---
 
-## 3. The guards
+## 2. The guards
 
 Three, and the first is the one that matters most.
 
@@ -135,7 +117,7 @@ change that drops a text role below 4.5:1 fails there rather than shipping.
 
 ---
 
-## 4. After it runs, before you keep anything
+## 3. After it runs, before you keep anything
 
 In this order.
 
@@ -165,7 +147,7 @@ moment something assumes every `eval_runs` row is a proportion.
 
 ---
 
-## 5. The brief
+## 4. The brief
 
 Copy from the line below.
 
@@ -249,6 +231,40 @@ efficiency, player similarity, matchup recommendations, win probability, form
 ratings, or any composite index. Do not display any rate without its
 denominator. Do not fill empty space with plausible looking metrics. If a panel
 has no data, design the empty state rather than inventing content for it.
+
+**The specific gap, measured against a reference rather than described.** The
+comparable product is `github.com/scrappydevs/ProVision`. Its token discipline is
+worse than this repo's: it declares `--radius: 0.5rem` and then hardcodes 12px,
+14px and 9999px throughout. What it has that this repo does not is **material**,
+and the difference is layers per surface. Its `.glass-shot-card` carries seven,
+against two here:
+
+```
+  translucent background      rgba(26,25,27,0.55)      we use an opaque fill
+  backdrop blur               blur(14px) saturate(150%)  we have none
+  inset specular              inset 0 1px 0 rgba(255,255,255,0.02)
+  inner accent glow           inset 0 0 14px -6px rgba(155,123,91,0.04)
+  drop shadow                 0 6px 24px rgba(0,0,0,0.35)   we have one
+  top sheen, ::before         linear-gradient over the top 50%
+  gradient border, ::after    padding 0.5px + mask-composite: xor
+```
+
+Four techniques worth taking, none of which touch what a card claims:
+
+  - **Hairline borders at 0.5px**, not 1px. Sub pixel edges read as precision.
+  - **A gradient border rather than a flat colour**, via a `::after` with
+    `padding: 0.5px` and `mask-composite: xor`. One trick, most of the effect.
+  - **Tint every border, shadow and highlight with the accent at low alpha**
+    rather than with neutral grey, so the whole surface reads as one material.
+  - **Ambient light sources**: a large blurred radial gradient parked off a
+    panel corner makes a surface look lit rather than filled.
+
+Anything using `backdrop-filter` needs `transform: translateZ(0)` and
+`backface-visibility: hidden` beside it or it janks.
+
+**Adding these belongs in the `Card` variants in `components/ui/card.tsx`, not
+at call sites.** That is what the primitive layer is for, and it is why the
+primitives were built before this brief was handed over.
 
 **Also true and worth designing around:** there are no player names in this
 corpus, so the players page is legitimately empty and needs an empty state that

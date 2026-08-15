@@ -31,7 +31,7 @@ from typing import Optional
 import numpy as np
 
 from src.db import connect
-from src.worker.runner import register
+from src.worker.registry import register
 
 BATCH_ROWS = 500
 

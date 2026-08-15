@@ -68,6 +68,9 @@ export default function MatchDetailPage(
   const [basis, setBasis] = useState<DurationBasis>("segmented");
   const [trajectories, setTrajectories] = useState<TrajectorySet | null>(null);
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
+  // Lifted out of the video so the 3D scene can be cut at the same playhead.
+  // Updated at about 12 Hz by the overlay rather than per frame.
+  const [currentFrame, setCurrentFrame] = useState(0);
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
   const load = useCallback(async () => {
@@ -138,6 +141,20 @@ export default function MatchDetailPage(
     return map;
   }, [detail]);
 
+  // The overlay draws only inside a produced rally, so it needs every span on
+  // the loaded video rather than just the one that was clicked: a viewer who
+  // keeps playing runs into the next rally, and the overlay should come back.
+  const spansForSelectedVideo = useMemo(
+    () =>
+      (selectedVideoId ? (ralliesByVideo.get(selectedVideoId) ?? []) : []).map(
+        (rally) => ({
+          start_frame: rally.start_frame,
+          end_frame: rally.end_frame,
+        }),
+      ),
+    [ralliesByVideo, selectedVideoId],
+  );
+
   if (!configured) {
     return (
       <PageShell className="max-w-md text-sm text-ink-faint">
@@ -199,7 +216,9 @@ export default function MatchDetailPage(
             videoId={selectedVideoId}
             fps={selected?.fps ?? 50}
             selected={selected}
+            spans={spansForSelectedVideo}
             videoRef={videoRef}
+            onFrameChange={setCurrentFrame}
           />
 
           <div className="mt-8 space-y-6">
@@ -217,7 +236,11 @@ export default function MatchDetailPage(
           <section className="mt-10">
             <SectionHeading
               title="Reconstructed paths"
-              note="The 3D reconstruction, drawn over the table it was computed against, with nothing clipped away. Segments below the floor are drawn in the second colour rather than hidden: they are a measured property of the method, and a viewer that removed them would show clean arcs and claim more than the pipeline supports."
+              note={
+                selected
+                  ? "The path for the selected rally, cut at the frame playing above rather than drawn all at once. The head of the line is the position reconstructed for the frame on screen, so scrubbing the video moves it. Segments below the floor are drawn in the second colour rather than hidden: they are a measured property of the method, and a viewer that removed them would show clean arcs and claim more than the pipeline supports."
+                  : "Every reconstructed path in this match at once. Select a rally above to follow one along with the footage. Segments below the floor are drawn in the second colour rather than hidden: they are a measured property of the method, and a viewer that removed them would show clean arcs and claim more than the pipeline supports."
+              }
             />
 
             {trajectories ? (
@@ -227,9 +250,14 @@ export default function MatchDetailPage(
                     set={trajectories}
                     selected={selectedPath}
                     onSelect={setSelectedPath}
+                    followRallyId={selected?.id ?? null}
+                    throughFrame={currentFrame}
                   />
                 </div>
-                <TrajectoryLegend set={trajectories} />
+                <TrajectoryLegend
+                  set={trajectories}
+                  focusRallyId={selected?.id ?? null}
+                />
               </>
             ) : (
               <Card tone="pending" pad="lg" className="mt-4 items-center">

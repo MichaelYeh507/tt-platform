@@ -38,13 +38,15 @@ from them is a demo GIF, which ENGINEERING-STANDARDS calls non-negotiable and
 which now has nine working surfaces to record rather than one.
 
 Phase 4 closed 2026-08-14 and produced the first rates in the project.
-`eval_runs` holds 54 rows where it held zero.
+`eval_runs` held 54 rows where it held zero, and **holds 58 since 2026-08-15**,
+when `ball_detection_rate` was added.
 
 | Metric | Value | 95 percent interval | n |
 |---|---|---|---|
 | rally_boundary_recall | 0.465 | 0.397 to 0.534 | 93 / 200 |
 | rally_boundary_precision | 0.195 | 0.162 to 0.233 | 93 / 476 |
 | rally_boundary_median_offset_frames | +12.0 | 8 to 15 | 93 |
+| ball_detection_rate | 0.879 | 0.861 to 0.894 | 1305 / 1485 |
 
 Both seeded gates ask for 100 and both denominators clear it. The evaluation
 frame set is frozen at 78,953 frames over the five examined extents, digest
@@ -124,65 +126,109 @@ overstating what it has; 03 is the exception and goes the other way.
 
 START HERE
 
-**The design pass ran on 2026-08-14. Half of it is done and the half that needs
-open-design.ai is not.** Read `docs/OPEN-DESIGN-SETUP.md` first: it carries the
-setup steps for this machine, the three guards, and the brief to paste.
+**Three things, from a visual review by the owner on 2026-08-15.** Read
+`docs/PROJECT-STATE.md` for the measurements behind each.
 
-**Done, and verified through the running product rather than only in pytest.**
+**1. The 3D scene is visibly wrong, and the cause is settled.** Not a rendering
+fault. 11.0 percent of consecutive reconstructed points are further apart than
+the fastest recorded smash allows, 212 of 242 paths carry at least one, and
+pairing each 3D step with the 2D pixel step underneath it showed **nine in ten
+impossible steps sit on a detector that jumped**, p50 300 px against 12.9 px
+under a plausible step. `ball_detection_rate` then put a number on the detector:
+**87.88 percent** within one ball diameter, 1305 of 1485, and **5.59 percent of
+frames land beyond 20 px**. Doubling that, because a lone bad frame makes two
+impossible steps, gives 11.2 against the 11.0 measured.
 
-1. **Tokens, radius and elevation.** `app/globals.css` holds surface, line, ink,
-   accent, caution and alarm roles under `@theme inline`, re-pointed by `.dark`.
-   **Zero `zinc-` utilities remain anywhere in `src`**, against 36 uses of
-   `border-zinc-200` alone before. Radius is three named values plus
-   `rounded-full`. `src/lib/palette.test.ts` reads the stylesheet back and
-   recomputes every contrast ratio written in it.
-2. **Primitives.** `components/ui/`: Card, Button, Badge, Stat, EmptyState,
-   SectionHeading, PageShell, and a motion pair. `Claim.tsx` sits on them with
-   its logic untouched.
-3. **Dark by default**, with the toggle still working and the chart ramp
-   re-validated against the new ground.
-4. **The overlay and the bounce markers**, which is the Phase 5 scope gap
-   closed. `GET /videos/{id}/ball-track` plus `BallOverlay` on the match page.
-5. **Motion**, as a small vocabulary in `components/ui/motion.tsx`.
+**Nothing has been done about it and the options are not equal.** Smoothing,
+clamping to the table footprint or dropping impossible steps would make the
+surface look correct and is the substitution of appearance for measurement this
+project exists to avoid. A physically bounded rejection, marking points whose
+inter-frame step exceeds a published maximum ball speed, is a different thing
+from a fitted filter and may be legitimate, but it is a metric definition
+decision and belongs to the owner. `FAILURE-MODES.md` section 4a already warns
+against a filter fitted to the evaluation set; read it before proposing one.
 
-**Not done, and this is the part that needs the tool.** Eleven panels are still
-hand built from token classNames rather than from `Card`, and only five files
-import the primitives. The colour layer landed everywhere; the component layer
-landed on the surfaces the brief prioritised. The visual direction itself, the
-thing the owner asked for when he said the site looks like a mess and should
-look the part, has not been applied: what exists now is coherent rather than
-striking.
+**2. The visual layer still needs work, and the tool is now MagicPath.** The
+token layer and the primitives landed and zero `zinc-` utilities remain, but
+eleven panels are still hand built and the material treatment was deliberately
+left for the tool.
 
-**Three things the pass found that constrain what comes next.**
+**`docs/DESIGN-TOOL-SETUP.md` is the file to read.** It carries which tool and
+why, the three guards, and the brief. In short: the skill is installed at
+`.agents/skills/magicpath`, the CLI is `npx -y magicpath-ai`, and **the owner is
+already authenticated** as of 2026-08-15. Open Design and Claude Design were both
+tried and set aside; the doc records why so nobody re-derives it.
 
-1. **A marker on the footage is not evidence the ball is there.** Measured over
-   all 80,936 detection rows: no null coordinates, no `visible = false`, and
-   every frame inside a detect job's range carries a position. The detector
-   never declines to answer, so a gap in the overlay is footage no job covered,
-   7,552 such frames on video 01 and 5,504 on video 10. A caption saying the
-   marker "blinks out during occlusions" was written and then corrected, because
-   it was false.
-2. **`detections` is keyed by `job_id` and several videos have overlapping detect
-   jobs.** Video 01 has four covering frames 1 to 299. Anything reading
-   detections must pick one row per frame deterministically or it renders four
-   balls that differ in the seventh decimal and looks perfect.
-3. **Two contrast ratios that were already in `globals.css` were wrong**, found
-   by the new test on its first run. Corrected in place. The lesson is the
-   general one: a number in a comment is a claim, and this repo now checks these
-   ones.
+**The flow that fits is not `add`.** Prebuilt registry components are not what
+these domain specific surfaces need. What fits is bringing this repository's UI
+**onto** the MagicPath canvas, restyling it where it can be seen, and bringing it
+back at 1:1 fidelity; the skill documents that under "Bring an existing
+repository into MagicPath" and
+`references/using-magicpath-designs-in-local-code.md`.
 
-**The guard for whatever lands next.** `Claim.tsx`, `lib/claim.ts` and
-`components/charts/` keep their logic and only their classNames change. Every
-metric card needs four slots: value, n as `93 / 200`, interval, and method
-label. Three visually distinct states: measured, gated with `have of need` plus
-its rationale, and unvalidated in amber. **If a claim test fails during a styling
-change, the change is wrong.**
+**Start with the evidence page.** Making a gated card look deliberate rather than
+empty is the hard design problem and the one that most defines the product. The
+match page is the more impressive demo and a reasonable alternative.
 
-**One framing correction worth carrying.** I argued for "an instrument, not a
-highlight reel" and for restraint. The owner rejected that and wants it to look
-the part. The framing was a false choice: looking impressive and every number
-carrying a denominator are not in tension, because the constraint is on what a
-card claims and not on how it looks.
+**Two risks.** The skill install reported Socket 1 alert and Snyk Med Risk, so it
+was read before use; its mitigations are an `allowed-tools` constraint to
+`Bash(npx -y magicpath-ai *)` and a published npm CLI rather than arbitrary
+scripts. And **`add` installs npm dependencies**, so run `--dry-run` and show the
+owner before anything lands in `package.json`.
+
+**The measured gap to close**, from reading ProVision's stylesheet: seven layers
+per surface against this project's two. Translucency, backdrop blur, an inset
+specular, an inner accent glow, a drop shadow, a top sheen and a gradient border
+via `mask-composite: xor`. Plus 0.5px hairlines and accent tinted shadows rather
+than neutral grey. It belongs in the `Card` variants in `components/ui/card.tsx`,
+which is what the primitive layer was built for.
+
+**3. The overlay is "semi working", the owner's phrase.** Three measured reasons,
+none of them a defect in the overlay code:
+
+  - bounded by the segmenter, recall 0.465 and precision 0.195, so it draws
+    nothing on a rally the segmenter missed
+  - the marker is the detector's output, 87.9 percent within one ball diameter,
+    so about one frame in eight it is not on the ball
+  - it covers only footage a detect job has run over
+
+**WHAT EXISTS NOW**
+
+`eval_runs` holds **58 rows** across **four** metrics. 931 backend tests and 96
+frontend, both suites clean when run alone.
+
+| Metric | Value | 95 percent interval | n |
+|---|---|---|---|
+| rally_boundary_recall | 0.465 | 0.397 to 0.534 | 93 / 200 |
+| rally_boundary_precision | 0.195 | 0.162 to 0.233 | 93 / 476 |
+| rally_boundary_median_offset_frames | +12.0 frames | 8 to 15 | 93 |
+| **ball_detection_rate** | **0.879** | 0.861 to 0.894 | 1305 / 1485 |
+
+**Read the `ball_detection_rate` section before quoting it.** Its 5 px tolerance,
+about one ball diameter, was fixed **after** the ladder of candidate tolerances
+had been computed, which is the wrong order. The row carries every tolerance in
+its config and a flag saying so, and 5 px is not the flattering choice: 20 px
+scores 6.5 points higher.
+
+**TWO TRAPS THIS SESSION WALKED INTO**
+
+**Two concurrent `pytest` runs cannot both pass.** The fixture truncates a shared
+scratch schema, so a second run mid flight produces a spray of psycopg errors
+that look exactly like a regression. Seen twice in one session, once after
+writing the warning down. Run it once and alone before believing a failure.
+
+**The worker's documented command registered no handlers**, for the second time
+in this project's life and by a different mechanism: `handlers.py` reached the
+registry through `src.worker.runner` while the runner was `__main__`, so Python
+built a second copy of the module and the decorators filled the wrong dict. The
+registry now lives in `src/worker/registry.py`, which can never be `__main__`,
+and `main()` exits non zero on an empty registry.
+`tests/test_worker_entrypoint.py` runs the real command in a subprocess.
+
+**The guard for anything that touches the frontend.** `Claim.tsx`, `lib/claim.ts`
+and `components/charts/` keep their logic and only their classNames change. Every
+metric card needs four slots: value, n as `93 / 200`, interval, and method label.
+**If a claim test fails during a styling change, the change is wrong.**
 
 THEN PHASE 6: publish. README to Part 1, demo GIF, acknowledgements, limitations,
 architecture decision, test count, Part 3 checklist. The exit condition is a
