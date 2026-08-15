@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
+import { ThemeProvider } from "@/components/ThemeProvider";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -13,18 +14,25 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "tt-platform labeling",
+  title: "tt-platform",
   description:
-    "Rally boundary labeling for table tennis broadcast analysis. Phase 3.",
+    "Table tennis broadcast analysis. Every rate carries a denominator or is "
+    + "returned gated.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
+    // suppressHydrationWarning because next-themes writes the class on <html>
+    // before React hydrates, which is deliberate: it is what stops a flash of
+    // the wrong theme, and it is the one attribute allowed to differ.
     <html
       lang="en"
+      suppressHydrationWarning
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="min-h-full flex flex-col">
+        <ThemeProvider>{children}</ThemeProvider>
+      </body>
     </html>
   );
 }

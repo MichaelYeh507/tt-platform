@@ -707,6 +707,39 @@ count, and this is the largest open question going into Phase 4.
 
 ## Decisions overruled, with their cost
 
+**Phase 5's exit condition is restated, decided 2026-08-14.** Spec section 13
+asks that **a stranger** load a match and see gated analytics. That cannot hold
+as written. `0002_rls.sql` gives `eval_runs`, `claim_gates`, `frame_sets` and
+`frame_set_members` a select policy of `auth.role() = 'authenticated'` and gives
+anon none, and every table a match is built from is owner scoped through
+`auth.uid() = created_by` or `owns_video`/`owns_rally`. An anonymous caller does
+not get an error from any of it. It gets **zero rows**, because the table grant
+exists and only the policy is missing, so the evidence page would render as a
+project with no measurements rather than as a project a visitor cannot see.
+
+The condition now reads **a signed in stranger** loads a match and sees gated
+analytics. Someone with an account they made a minute ago, who owns nothing and
+has been told nothing, still sees every claim gated correctly.
+
+Three options were weighed. Granting anon select on the four evidence tables was
+examined and is close to costless on its own: the columns are metric names,
+counts, intervals, and a `config` jsonb holding tolerances, extents and label set
+identifiers, with no paths, hosts or credentials, and writes stay impossible
+because those tables have no insert or update policy for either browser role. It
+was **not** taken, because it does not reach the stated condition either. A match
+needs `matches`, `videos`, `rallies`, `bounces`, `trajectories` and `strokes`,
+and opening those is a schema change introducing a public flag the design does
+not have. Doing the small half would have moved the evidence page and left the
+condition unmet anyway.
+
+The cost, stated rather than absorbed: **the deployed demo sits behind a login,
+so a visitor who will not sign up sees nothing.** For a project whose stated
+problem is visibility, that is a real price, and it is paid by the README demo
+GIF at Phase 6 rather than by the live site. This is a restatement of an exit
+condition and not a waiver of one: nothing is being skipped, and the substance,
+that a person with no prior relationship to the data sees correct gating, is
+unchanged.
+
 **The database password was echoed into a chat transcript and was not rotated.**
 The same password was used for both projects, was supplied in plain text, and
 was then echoed back in an encoded form in a summary. The instruction not to

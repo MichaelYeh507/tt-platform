@@ -179,3 +179,61 @@ class VideoOut(BaseModel):
     # `labeling.development_frames`.
     first_labelable_frame: int
     development_reason: Optional[str]
+
+
+class MeasuredClaimOut(BaseModel):
+    """A number that cleared its gate, with everything needed to check it.
+
+    `kind` is a constant rather than an inferred field so the frontend can
+    discriminate the union on one property. The two shapes below are the only
+    two hard rule 1 allows, and the frontend's `Claim` type mirrors them exactly
+    so that neither side can grow a third.
+    """
+
+    kind: Literal["measured"] = "measured"
+    metric: str
+    # Null is pooled. Any other value names a source or a boundary kind.
+    stratum: Optional[str]
+    # Null for a median. `phase4.py` declines to write one because a median is
+    # not a count of successes and writing one invites the reader to divide.
+    numerator: Optional[int]
+    denominator: int
+    eligible_n: Optional[int]
+    point_est: float
+    ci_low: float
+    ci_high: float
+    # 'wilson' or 'order_statistic'. The frontend reads this rather than
+    # assuming Wilson, or it formats +12.0 frames as 1200 percent.
+    ci_method: str
+    # 'proportion' or 'frames', read from config where phase4.py writes it.
+    unit: str
+    frame_set_id: str
+    label_set_id: Optional[str]
+    run_at: datetime
+    config: dict
+
+
+class GatedClaimOut(BaseModel):
+    """A number that is not sayable yet, and how far it is from being sayable.
+
+    Not an error and not an empty response. Three of the five seeded gates have
+    no labels behind them at all, so this is the normal state of several
+    surfaces and it carries the seeded rationale so a visitor can see why the
+    threshold is where it is.
+    """
+
+    kind: Literal["gated"] = "gated"
+    # Always true. Redundant with `kind` and kept because spec section 9 and
+    # CLAUDE.md both name the shape `{gated: true, have: n, need: m}`, and a
+    # contract that says so should be readable in the payload.
+    gated: Literal[True] = True
+    metric: str
+    stratum: Optional[str] = None
+    have: int
+    need: int
+    rationale: str
+
+
+# The discriminated union. There is no third member and adding one is the thing
+# hard rule 1 forbids.
+ClaimOut = MeasuredClaimOut | GatedClaimOut

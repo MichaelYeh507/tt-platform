@@ -36,6 +36,7 @@ from src.api.schemas import (
     LabelSetOut,
     LabelSetProgress,
 )
+from src.api.services.gates import GATES_BY_TARGET as _GATES_BY_TARGET
 from src.api.services.labeling import DevelopmentFrameError, check_labelable
 
 router = APIRouter(prefix="/label-sets", tags=["labeling"])
@@ -44,12 +45,10 @@ router = APIRouter(prefix="/label-sets", tags=["labeling"])
 # says nothing about stroke side accuracy, and showing an unrelated gate at zero
 # would read as a project that has not started rather than one measuring
 # something else.
-GATES_BY_TARGET: dict[str, tuple[str, ...]] = {
-    "rally_boundary": ("rally_boundary_recall", "rally_boundary_precision"),
-    "bounce": ("bounce_placement_rate",),
-    "stroke_side": ("stroke_side_accuracy",),
-    "ball_position": ("ball_detection_rate",),
-}
+#
+# Moved to `services/gates.py` in Phase 5, which needs the inverse. Re-exported
+# here because this name is what the existing tests import.
+GATES_BY_TARGET = _GATES_BY_TARGET
 
 _SET_COLUMNS = (
     "id, name, target, protocol_note, origin, source_ref, frozen_at, created_at"

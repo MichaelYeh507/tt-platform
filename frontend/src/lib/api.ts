@@ -16,6 +16,7 @@
  */
 
 import { getSupabase } from "@/lib/supabase";
+import type { Claim } from "@/lib/claim";
 
 const base = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
@@ -142,6 +143,22 @@ async function request<T>(
 
 export const api = {
   listVideos: () => request<Video[]>("/videos"),
+
+  /**
+   * Every row in `eval_runs`, each gated on its own denominator.
+   *
+   * The response is the `Claim` union from `lib/claim.ts`, which mirrors
+   * `MeasuredClaimOut | GatedClaimOut` on the backend. A stratum below its gate
+   * arrives as the gated shape carrying its own count, so there is nothing here
+   * to un-gate client side even by mistake.
+   */
+  listClaims: (metric?: string) =>
+    request<Claim[]>(
+      metric ? `/evidence/claims?metric=${encodeURIComponent(metric)}` : "/evidence/claims",
+    ),
+
+  /** One claim per seeded gate, pooled. Includes the gates with no rows. */
+  headlineClaims: () => request<Claim[]>("/evidence/headline"),
 
   listLabelSets: (target?: LabelTarget) =>
     request<LabelSet[]>(

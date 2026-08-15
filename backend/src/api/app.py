@@ -25,7 +25,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from src.api import db as api_db
-from src.api.routes import label_sets, videos
+from src.api.routes import evidence, label_sets, videos
 
 # The Next.js dev server. Credentials are not used across origins: the frontend
 # sends a bearer token it holds itself, so there is no cookie for a third party
@@ -91,6 +91,7 @@ def create_app() -> FastAPI:
 
     app.include_router(label_sets.router)
     app.include_router(videos.router)
+    app.include_router(evidence.router)
     return app
 
 

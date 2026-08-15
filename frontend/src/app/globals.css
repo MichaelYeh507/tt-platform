@@ -1,26 +1,33 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+/* next-themes sets `class="dark"` on <html>, but Tailwind v4 keys `dark:` to
+   prefers-color-scheme by default. Without this the toggle renders nothing. */
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+/* Colours come from Tailwind's zinc scale directly rather than through custom
+   tokens. One scale, used consistently, is what makes the surfaces look like
+   one product; a bespoke palette here would be a second source of truth for
+   something Tailwind already ships. */
+
+html {
+  color-scheme: light;
+}
+
+html.dark {
+  color-scheme: dark;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  @apply bg-white text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100;
+}
+
+/* Tabular figures everywhere a measurement appears, so a column of numbers
+   lines up and a changing value does not shift its neighbours. */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
