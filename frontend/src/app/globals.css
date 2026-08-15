@@ -406,6 +406,36 @@ body {
   pointer-events: none;
 }
 
+/* The ambient backdrop's two motions. Transform and opacity only, so both
+   stay on the compositor; the reduced-motion block below zeroes them. The
+   elements are positioned without transforms, so the resting state with no
+   animation, which is what reduced motion produces, is already correct. */
+@keyframes ambient-drift {
+  from {
+    transform: scale(1.04);
+  }
+  to {
+    transform: scale(1.12) translate(0.6%, -0.5%);
+  }
+}
+.ambient-drift {
+  animation: ambient-drift 75s ease-in-out infinite alternate;
+}
+
+@keyframes ambient-breathe {
+  from {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+}
+.ambient-breathe {
+  animation: ambient-breathe 11s ease-in-out infinite alternate;
+}
+
 /* The segmented gauge under a gated count. Ticks rather than a bar: a filled
    bar invites reading the fraction as a rate, and this is a count of labels. */
 .mat-ticks {

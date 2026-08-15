@@ -87,8 +87,17 @@ notebook, and the labeling tool is a product surface.
    a threshold after looking at a number. If a threshold seems wrong, say so and
    stop; do not edit it.
 
-4. **Never commit video, frames, model weights, or `.env`.** Commit provenance
-   (source refs, timestamps, frame ranges) and a fetch script.
+4. **Never commit corpus video, extracted frames, model weights, or `.env`.**
+   Commit provenance (source refs, timestamps, frame ranges) and a fetch
+   script. **Product assets this project created may be committed, at 10MB or
+   less per asset**: generated images, a generated background loop, screen
+   recordings of our own UI such as the Phase 6 demo GIF. Amended 2026-08-15
+   by the project owner; before that the rule banned all video and images
+   outright. The narrowing is deliberate and the ban on corpus media is not:
+   broadcast footage is publicly *viewable* but not licensed for
+   *redistribution*, and a public repo carrying it is republication. That
+   distinction is why the amendment names what the project authored rather
+   than what the project can access.
 
 5. **Contamination guard.** Any video with `in_tthq_split = 'train'` is excluded
    from evaluation. Enforced in code and asserted in a test.

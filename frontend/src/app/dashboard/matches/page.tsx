@@ -17,6 +17,7 @@ import Link from "next/link";
 import { Film, Layers, MapPin, Spline } from "lucide-react";
 
 import { SignIn } from "@/components/SignIn";
+import { AmbientBackdrop } from "@/components/ui";
 import { ApiError, api, type Match } from "@/lib/api";
 import { useSession } from "@/lib/useSession";
 
@@ -110,6 +111,9 @@ export default function MatchesPage() {
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6">
+      {/* An arrival surface, so the backdrop runs at full strength. Data
+          dense pages take strength="dim" or none at all. */}
+      <AmbientBackdrop strength="full" />
       <header>
         <h1 className="text-2xl font-semibold tracking-tight">Matches</h1>
         <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink-muted">

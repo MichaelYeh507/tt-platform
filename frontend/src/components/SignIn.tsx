@@ -9,7 +9,7 @@
 
 import { useState } from "react";
 
-import { Button } from "@/components/ui";
+import { AmbientBackdrop, Button } from "@/components/ui";
 import { getSupabase } from "@/lib/supabase";
 
 export function SignIn({ title, note }: { title: string; note?: string }) {
@@ -29,6 +29,8 @@ export function SignIn({ title, note }: { title: string; note?: string }) {
 
   return (
     <div className="mx-auto max-w-md px-6 py-24">
+      {/* The arrival moment, so the backdrop runs at full strength here. */}
+      <AmbientBackdrop strength="full" />
       <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
       {note && (
         <p className="mt-2 text-sm leading-relaxed text-ink-muted">

@@ -7,6 +7,7 @@
  * 2026-08-14.
  */
 
+export { AmbientBackdrop } from "./ambient";
 export { Badge, type BadgeProps } from "./badge";
 export { Button, buttonVariants, type ButtonProps } from "./button";
 export {
