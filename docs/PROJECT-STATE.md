@@ -730,6 +730,19 @@ service against the production database rather than by reading the tests, which
 is the sixth instance of the defect class the handoff names: nothing executes
 the thing.
 
+**Hard rule 1 was amended to say so, 2026-08-14, by the project owner.** It read
+"There is no third option", which the third shape contradicted on its face even
+though it contradicts nothing in substance. It now reads "there is no third way
+to **return a rate**", names `{kind: 'no_interval', n}` as the absence of a claim
+rather than an option, and records why the n = 6 floor is not a seeded threshold.
+
+Two other corrections went in with it, both narrowness rather than error. The
+rule said "a Wilson interval" where a median has always used an order statistic
+interval, so it now says "an interval" and states which is which. And it now
+carries the instruction to read `ci_method` rather than assume Wilson, which was
+previously only in the handoff file and would have been lost when that file is
+deleted at the phase close.
+
 **Two smaller decisions taken with it.** Small strata that *do* have an interval
 are kept, for example n = 14 at +12 frames with bounds of -29 and +21: they
 satisfy the rule as written and the interval is the disclosure, where seeding a

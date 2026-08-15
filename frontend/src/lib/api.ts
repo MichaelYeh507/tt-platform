@@ -92,6 +92,64 @@ export interface LabelSetProgress {
   gates: GateProgress[];
 }
 
+/**
+ * One broadcast. Its videos are the cuts taken from it.
+ *
+ * `event_name`, `played_on` and the players are null across the whole corpus.
+ * TTHQ publishes video ids rather than fixtures, so the UI shows what is known
+ * and leaves the rest out rather than inventing a scoreboard.
+ */
+export interface Match {
+  id: string;
+  title: string;
+  event_name: string | null;
+  played_on: string | null;
+  created_at: string;
+  video_count: number;
+  rally_count: number;
+  bounce_count: number;
+  trajectory_count: number;
+  frame_count: number | null;
+}
+
+export interface VideoInMatch {
+  id: string;
+  source_ref: string;
+  manifest_key: string | null;
+  fps: number | null;
+  frame_count: number | null;
+  duration_s: number | null;
+  in_tthq_split: string | null;
+  rally_count: number;
+  /** Its frame 0 is not the source's frame 0. See `fetch.py`. */
+  is_range_cut: boolean;
+}
+
+export interface Rally {
+  id: string;
+  video_id: string;
+  source_ref: string;
+  start_frame: number;
+  end_frame: number;
+  shot_count: number | null;
+  source: string;
+  fps: number | null;
+  bounce_count: number;
+  has_trajectory: boolean;
+  /**
+   * The segmented span, about 0.66 s shorter than a coach would describe the
+   * same rally. See `lib/rally.ts`, which holds the measured constants and the
+   * decision about when to add them back.
+   */
+  duration_s: number | null;
+}
+
+export interface MatchDetail {
+  match: Match;
+  videos: VideoInMatch[];
+  rallies: Rally[];
+}
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -159,6 +217,10 @@ export const api = {
 
   /** One claim per seeded gate, pooled. Includes the gates with no rows. */
   headlineClaims: () => request<Claim[]>("/evidence/headline"),
+
+  listMatches: () => request<Match[]>("/matches"),
+
+  getMatch: (id: string) => request<MatchDetail>(`/matches/${id}`),
 
   listLabelSets: (target?: LabelTarget) =>
     request<LabelSet[]>(

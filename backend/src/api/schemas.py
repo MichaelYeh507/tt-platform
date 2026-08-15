@@ -17,10 +17,10 @@ argue for it.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal, Optional
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 # `label_sets.target` check constraint in 0001_init.sql.
 LabelTarget = Literal["rally_boundary", "bounce", "stroke_side", "ball_position"]
@@ -232,6 +232,81 @@ class GatedClaimOut(BaseModel):
     have: int
     need: int
     rationale: str
+
+
+# The match models are validated from the service dataclasses rather than from
+# dicts, so `from_attributes` is what lets `model_validate` read them. It also
+# reads `Rally.duration_s`, which is a property rather than a field.
+_FROM_DATACLASS = ConfigDict(from_attributes=True)
+
+
+class MatchOut(BaseModel):
+    """One broadcast, with what the pipeline produced inside it.
+
+    `event_name`, `played_on` and both player references are null across the
+    corpus and that is deliberate. TTHQ publishes video ids rather than
+    fixtures, so a card here says what is known and leaves the rest empty
+    instead of furnishing a plausible looking scoreboard.
+    """
+
+    model_config = _FROM_DATACLASS
+
+    id: str
+    title: str
+    event_name: Optional[str]
+    played_on: Optional[date]
+    created_at: datetime
+    video_count: int
+    rally_count: int
+    bounce_count: int
+    trajectory_count: int
+    frame_count: Optional[int]
+
+
+class VideoInMatchOut(BaseModel):
+    model_config = _FROM_DATACLASS
+
+    id: str
+    source_ref: str
+    manifest_key: Optional[str]
+    fps: Optional[float]
+    frame_count: Optional[int]
+    duration_s: Optional[float]
+    in_tthq_split: Optional[str]
+    rally_count: int
+    # A --range cut has its own frame 0. Anything turning a frame index into an
+    # instant needs to know this, so it travels with the row.
+    is_range_cut: bool
+
+
+class RallyOut(BaseModel):
+    """A produced rally span.
+
+    `duration_s` is the segmented span and is about 0.66 s shorter than a coach
+    would describe the same rally, because the labeled start is the racket
+    contact and the labeled end is the last contact. The display layer may add
+    the measured constants back; this is what was segmented.
+    """
+
+    model_config = _FROM_DATACLASS
+
+    id: str
+    video_id: str
+    source_ref: str
+    start_frame: int
+    end_frame: int
+    shot_count: Optional[int]
+    source: str
+    fps: Optional[float]
+    bounce_count: int
+    has_trajectory: bool
+    duration_s: Optional[float]
+
+
+class MatchDetailOut(BaseModel):
+    match: MatchOut
+    videos: list[VideoInMatchOut]
+    rallies: list[RallyOut]
 
 
 class NoIntervalClaimOut(BaseModel):

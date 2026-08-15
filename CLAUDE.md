@@ -35,9 +35,24 @@ notebook, and the labeling tool is a product surface.
 ## Hard rules
 
 1. **No number without a denominator.** Any rate the API returns must come from
-   an `eval_runs` row with `denominator` and a Wilson interval, or must be
-   returned in the gated shape `{gated: true, have: n, need: m}`. There is no
-   third option. A property test enforces this.
+   an `eval_runs` row with `denominator` and an interval, or must be returned in
+   the gated shape `{gated: true, have: n, need: m}`. **There is no third way to
+   return a rate.** A property test enforces this.
+
+   The interval is Wilson for a proportion and an order statistic interval for a
+   median. Anything rendering `eval_runs` reads `ci_method` rather than assuming
+   Wilson, or it formats a median of +12.0 frames as 1200 percent.
+
+   **A row whose interval does not exist returns `{kind: 'no_interval', n}` and
+   no estimate.** Added 2026-08-14. This is not a third option, it is the
+   absence of a claim: below n = 6 no rank bounds a median at 95 percent, so
+   `median.py` returns null bounds rather than filling them with the min and the
+   max, and a point estimate with nothing around it is the same trap one step
+   later. Four strata of `rally_boundary_median_offset_frames` are this, two of
+   them a median of one observation. The floor is binomial arithmetic and
+   predates Phase 4, so it is not a threshold seeded after seeing a result and
+   hard rule 3 is not engaged. Before it existed the route answered 500 while
+   the suite stayed green.
 
 2. **Never invent a metric.** If a value has no ground truth to check it
    against, it does not ship. Specifically banned: shot quality scores,

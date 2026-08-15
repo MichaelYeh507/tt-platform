@@ -34,7 +34,7 @@ type Item = {
 const ITEMS: Item[] = [
   { href: "/dashboard/evidence", label: "Evidence", icon: Scale, ready: true },
   { href: "/dashboard/label", label: "Label", icon: ClipboardList, ready: true },
-  { href: "/dashboard/matches", label: "Matches", icon: ListVideo },
+  { href: "/dashboard/matches", label: "Matches", icon: ListVideo, ready: true },
   { href: "/dashboard/players", label: "Players", icon: Users },
   { href: "/dashboard/compare", label: "Compare", icon: Columns2 },
   { href: "/dashboard/jobs", label: "Jobs", icon: BarChart3 },
