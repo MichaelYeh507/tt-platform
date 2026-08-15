@@ -4,26 +4,180 @@
    prefers-color-scheme by default. Without this the toggle renders nothing. */
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* ---------------------------------------------------------------------------
+   The token layer.
+
+   Added 2026-08-14. Before it, colour was Tailwind's zinc scale addressed
+   directly from 36 separate places, six radius values were in use with no
+   scale, and there was no primitive layer, so `rounded-xl border
+   border-zinc-200` had been hand copied fifteen times and the fifteen copies
+   had drifted. Naming the roles is what makes a card one thing rather than
+   fifteen.
+
+   Roles, not shades. A component asks for `bg-surface-1` because it is a panel,
+   never for a zinc step, so the two themes swap in one place below and a
+   component cannot be correct in one theme and wrong in the other.
+
+   `@theme inline` is what makes `bg-surface-1` and `rounded-card` real Tailwind
+   utilities. `inline` matters: it puts the `var()` in the utility rather than a
+   copy of the resolved value, which is the property that lets `.dark` re-point
+   the whole palette by redefining seven variables.
+   --------------------------------------------------------------------------- */
+
 @theme inline {
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+
+  /* Three elevations and one fill, and the distinction is load bearing.
+
+     The elevations are monotonic in relative luminance in **both** themes: 0 is
+     the page, 1 is a panel resting on it, 2 is a thing floating over everything.
+     Light elevates toward white from a grey ground; dark elevates away from
+     black. Either way, higher is lighter.
+
+     `fill` is not a fourth elevation and must not be used as one. It is a
+     tinted region inside a panel, a progress track or a mono chip, and it goes
+     the direction that reads as recessed on its own ground, which is darker on
+     light and lighter on dark. Numbering it `surface-3` is what made this wrong
+     the first time: the name implied an ordering the colour did not have, and
+     `palette.test.ts` caught it. */
+  --color-surface-0: var(--surface-0);
+  --color-surface-1: var(--surface-1);
+  --color-surface-2: var(--surface-2);
+  --color-fill: var(--fill);
+
+  /* Hairlines. `line` separates, `line-strong` encloses something interactive. */
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+
+  /* Three weights of text and nothing between them. */
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-ink-faint: var(--ink-faint);
+
+  /* One accent, used for what the reader can act on and for the ball on the
+     footage. Cyan rather than the blue the charts already own: a chart series
+     and a piece of chrome must not be the same colour, or a reader learns to
+     read one as the other. */
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+
+  /* Amber is reserved. It means "shipped with nothing checking it" and is worn
+     by exactly one thing, `in_flight_speed`, which is the single recorded
+     exception to hard rule 2. Do not spend it on a warning. */
+  --color-caution: var(--caution);
+  --color-caution-soft: var(--caution-soft);
+
+  /* Rose means a job failed or a request did. Never a measurement. */
+  --color-alarm: var(--alarm);
+  --color-alarm-soft: var(--alarm-soft);
+
+  /* The whole radius scale. Three values and `rounded-full`; anything else is
+     a sixth radius arriving by the back door. */
+  --radius-control: 0.5rem;
+  --radius-card: 0.875rem;
+  --radius-panel: 1.25rem;
+
+  /* Elevation. On a near black ground a drop shadow is nearly invisible, so
+     each step is a lit top edge plus a shadow rather than a shadow alone, and
+     the surface token underneath carries most of the separation. */
+  --shadow-e1: 0 1px 0 0 var(--edge) inset, 0 1px 2px 0 rgb(0 0 0 / 0.18);
+  --shadow-e2:
+    0 1px 0 0 var(--edge) inset, 0 4px 12px -2px rgb(0 0 0 / 0.22),
+    0 2px 4px -2px rgb(0 0 0 / 0.16);
+  --shadow-e3:
+    0 1px 0 0 var(--edge) inset, 0 18px 40px -12px rgb(0 0 0 / 0.45),
+    0 4px 10px -4px rgb(0 0 0 / 0.25);
+
+  --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
 }
 
-/* Colours come from Tailwind's zinc scale directly rather than through custom
-   tokens. One scale, used consistently, is what makes the surfaces look like
-   one product; a bespoke palette here would be a second source of truth for
-   something Tailwind already ships. */
+/* ---------------------------------------------------------------------------
+   The two themes.
 
-html {
+   Every ratio in the comments below was computed by
+   `src/lib/palette.test.ts`, which reads this file, parses these values and
+   fails if a text role drops under 4.5:1 on any surface it is used on. The
+   numbers are measurements, not intentions, and the test is what keeps them
+   true after an edit.
+   --------------------------------------------------------------------------- */
+
+:root {
+  --surface-0: #f4f4f5;
+  --surface-1: #fbfbfc;
+  --surface-2: #ffffff;
+  --fill: #eeeef1;
+
+  --line: #e4e4e7;
+  --line-strong: #d4d4d8;
+  --edge: rgb(255 255 255 / 0.9);
+
+  /* Each ratio is against the page ground. The figure in brackets is the worst
+     the role reaches on any of the four grounds, which is always `fill`. */
+  --ink: #18181b; /* 16.12:1  (15.30 worst) */
+  --ink-muted: #52525b; /*  7.03:1  ( 6.68 worst) */
+  --ink-faint: #66666f; /*  5.17:1  ( 4.91 worst) */
+
+  --accent: #0e7490; /*  4.87:1  ( 4.63 worst) */
+  --accent-ink: #ffffff;
+  --accent-soft: color-mix(in oklab, #0e7490 12%, transparent);
+
+  --caution: #a8490b; /*  5.27:1  ( 5.01 worst) */
+  --caution-soft: color-mix(in oklab, #a8490b 10%, transparent);
+  --alarm: #be123c; /*  5.72:1  ( 5.43 worst) */
+  --alarm-soft: color-mix(in oklab, #be123c 8%, transparent);
+
+  /* The page itself, so the ground is not a flat fill. */
+  --page-wash:
+    radial-gradient(
+      120rem 48rem at 50% -20rem,
+      color-mix(in oklab, #0e7490 7%, transparent),
+      transparent 70%
+    );
+
   color-scheme: light;
 }
 
-html.dark {
+.dark {
+  --surface-0: #08090c;
+  --surface-1: #0e1014;
+  --surface-2: #171a20;
+  --fill: #1b1f26;
+
+  --line: #23272f;
+  --line-strong: #333945;
+  --edge: rgb(255 255 255 / 0.04);
+
+  --ink: #eef1f6; /* 17.59:1  (14.60 worst) */
+  --ink-muted: #98a1b0; /*  7.64:1  ( 6.34 worst) */
+  --ink-faint: #7d8794; /*  5.47:1  ( 4.54 worst) */
+
+  --accent: #22d3ee; /* 11.02:1  ( 9.15 worst) */
+  --accent-ink: #04131a;
+  --accent-soft: color-mix(in oklab, #22d3ee 14%, transparent);
+
+  --caution: #fbbf24; /* 11.93:1  ( 9.90 worst) */
+  --caution-soft: color-mix(in oklab, #fbbf24 12%, transparent);
+  --alarm: #fb7185; /*  7.40:1  ( 6.14 worst) */
+  --alarm-soft: color-mix(in oklab, #fb7185 10%, transparent);
+
+  --page-wash:
+    radial-gradient(
+      120rem 48rem at 50% -22rem,
+      color-mix(in oklab, #22d3ee 9%, transparent),
+      transparent 68%
+    );
+
   color-scheme: dark;
 }
 
 body {
-  @apply bg-white text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100;
+  background-color: var(--surface-0);
+  background-image: var(--page-wash);
+  background-repeat: no-repeat;
+  background-attachment: fixed;
+  color: var(--ink);
 }
 
 /* Tabular figures everywhere a measurement appears, so a column of numbers
@@ -32,17 +186,43 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* One focus ring for the whole product, so a keyboard user meets the same
+   affordance on every surface. */
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-control);
+}
+
+/* Motion is an enhancement. Anything animated has to survive this being on. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
 /* ---------------------------------------------------------------------------
    Chart tokens.
 
    One sequential blue ramp, light to dark, used for every magnitude encoding on
    the analytics surface. Verified monotonic in relative luminance rather than
-   assumed: 0.743, 0.537, 0.369, 0.239, 0.145, 0.080, 0.038.
+   assumed, by the same test that checks the palette above: light runs 0.743
+   down to 0.038, dark runs 0.038 up to 0.537.
 
    Dark mode is stepped for the dark surface rather than flipped: on white the
    lightest step means near zero and recedes toward the surface, so on near black
    the ramp runs the other way and the darkest step is the one that recedes.
    Charts address these by role, never by hex, so the swap happens here only.
+
+   **Re-validated against the new ground on 2026-08-14**, which is the reason
+   the dark ground moved to #08090c rather than further: the darkest ramp step
+   sits at 1.67:1 against it, so a near zero cell is still separable from the
+   page, and the lightest at 11.14:1.
    --------------------------------------------------------------------------- */
 :root {
   --viz-seq-1: #cde2fb;
@@ -53,14 +233,23 @@ body {
   --viz-seq-6: #184f95;
   --viz-seq-7: #0d366b;
 
-  /* The one-series fill. 3.64:1 on white. */
+  /* The one-series fill. 4.42:1 on white.
+     This comment read "3.64:1" from Phase 5 until 2026-08-14, when
+     `palette.test.ts` recomputed it and disagreed. The colour never moved; the
+     number beside it was wrong, and understated, so nothing rendered was less
+     legible than claimed. It is corrected rather than quietly dropped because a
+     wrong measurement in this repo is the failure the repo is about. */
   --viz-series-1: #2a78d6;
   /* An empty cell is the surface plus a hairline, never a pale step of the
-     ramp: a measured zero and an unmeasured cell must not look alike. */
-  --viz-empty: #f4f4f5;
-  --viz-grid: #e4e4e7;
-  --viz-axis: #a1a1aa;
-  --viz-ink-muted: #71717a;
+     ramp: a measured zero and an unmeasured cell must not look alike.
+
+     Chart chrome now points at the token layer rather than repeating its hexes,
+     which is the same "defined once" argument the surfaces are built on. An
+     empty cell is literally the panel it sits on. */
+  --viz-empty: var(--surface-1);
+  --viz-grid: var(--line);
+  --viz-axis: var(--line-strong);
+  --viz-ink-muted: var(--ink-muted);
 }
 
 .dark {
@@ -72,10 +261,27 @@ body {
   --viz-seq-6: #6da7ec;
   --viz-seq-7: #9ec5f4;
 
-  /* 4.55:1 on zinc-950. */
+  /* 5.47:1, on the old zinc-950 ground and on the new one alike: the two
+     grounds differ by less than a rounding step. Read "4.55:1" until
+     2026-08-14; see the note on the light value above. */
   --viz-series-1: #3987e5;
-  --viz-empty: #18181b;
-  --viz-grid: #27272a;
-  --viz-axis: #52525b;
-  --viz-ink-muted: #a1a1aa;
+  --viz-empty: var(--surface-1);
+  --viz-grid: var(--line);
+  --viz-axis: var(--line-strong);
+  --viz-ink-muted: var(--ink-muted);
+}
+
+/* ---------------------------------------------------------------------------
+   Video overlay tokens.
+
+   The ball marker has to read against a green table, a blue floor and a white
+   ball under broadcast lighting, which is why it is the accent at full chroma
+   with a dark halo behind it rather than a flat dot.
+   --------------------------------------------------------------------------- */
+:root,
+.dark {
+  --overlay-ball: #22d3ee;
+  --overlay-trail: #22d3ee;
+  --overlay-bounce: #fbbf24;
+  --overlay-halo: rgb(0 0 0 / 0.55);
 }

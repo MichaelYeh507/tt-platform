@@ -81,7 +81,7 @@ import { clampFrame, formatTimecode, seekToFrame, timeToFrame } from "@/lib/fram
  */
 const SHUTTLE_RATES = [1, 2, 4, 8] as const;
 
-/** Frame step sizes for `,` and `.`, plain and with modifiers. */
+/** Frame step sizes for`,` and `.`, plain and with modifiers. */
 const STEP_PLAIN = 1;
 const STEP_SHIFT = 10;
 
@@ -450,7 +450,7 @@ export default function LabelTool({ labelSet, videos }: Props) {
       });
       say(
         `${replay ? "replay " : ""}${isLet ? "let " : ""}${kind} at frame ${at}` +
-          `${ambiguous ? ", flagged ambiguous" : ""}`,
+          `${ambiguous ?", flagged ambiguous" : ""}`,
         "ok",
       );
       // Marking a start almost always means an end is next, and vice versa.
@@ -575,7 +575,7 @@ export default function LabelTool({ labelSet, videos }: Props) {
           event.preventDefault();
           setShuttle((current) => (current === 0 ? 1 : 0));
           break;
-        case ",":
+        case",":
           event.preventDefault();
           step(-1, size);
           break;
@@ -681,7 +681,7 @@ export default function LabelTool({ labelSet, videos }: Props) {
 
       <div className="grid gap-6 p-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <section>
-          <div className="relative overflow-hidden rounded-lg bg-black">
+          <div className="relative overflow-hidden rounded-control bg-black">
             {mediaUrl ? (
               <video
                 ref={videoRef}
@@ -922,7 +922,7 @@ export default function LabelTool({ labelSet, videos }: Props) {
               </div>
               <div className="mt-1 h-2 w-full overflow-hidden rounded bg-neutral-800">
                 <div
-                  className="h-full bg-sky-500"
+                  className="h-full bg-accent"
                   style={{
                     width: `${Math.min(100, (boundaryGate.have / boundaryGate.need) * 100)}%`,
                   }}
@@ -991,8 +991,8 @@ export default function LabelTool({ labelSet, videos }: Props) {
                             : "text-rose-400"
                       }
                     >
-                      {label.payload.replay === true && "replay "}
-                      {label.payload.let === true && "let "}
+                      {label.payload.replay === true && "replay"}
+                      {label.payload.let === true && "let"}
                       {label.payload.kind}
                       {label.ambiguous && " ?"}
                     </span>

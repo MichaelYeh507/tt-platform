@@ -33,7 +33,8 @@ from fastapi.responses import StreamingResponse
 
 from src.api.auth import Identity
 from src.api.deps import current_identity, db_cursor
-from src.api.schemas import MediaTicketOut, VideoOut
+from src.api.schemas import BallTrackOut, MediaTicketOut, VideoOut
+from src.api.services import ball_track as ball_track_service
 from src.api.services import media_tickets
 from src.api.services.labeling import label_window
 
@@ -77,6 +78,39 @@ def get_video(
     if row is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "no such video")
     return _row_to_video(row)
+
+
+@router.get("/{video_id}/ball-track", response_model=BallTrackOut)
+def get_ball_track(
+    video_id: str,
+    from_frame: int = Query(0, ge=0, description="inclusive"),
+    to_frame: int = Query(..., ge=0, description="inclusive"),
+    cur: psycopg.Cursor = Depends(db_cursor),
+) -> BallTrackOut:
+    """Per frame ball positions and bounce marks over one window of footage.
+
+    This is what draws the overlay on the video, which spec section 9 asked for
+    and Phase 5 did not build.
+
+    **A frame with no detection is absent from `points` and stays absent.** The
+    caller must draw nothing there. Interpolating across the gap would put an
+    invented ball on real footage, where a viewer has no way to tell it from an
+    observed one, and the smooth arc it produces is exactly what makes it
+    convincing.
+
+    The window is capped at `MAX_SPAN_FRAMES`. Ask for a wider one and this
+    answers 422 rather than truncating, because a silently shortened window
+    renders as the ball disappearing partway through.
+    """
+    try:
+        track = ball_track_service.ball_track(cur, video_id, from_frame, to_frame)
+    except ValueError as exc:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)
+        ) from exc
+    if track is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "no such video")
+    return BallTrackOut.model_validate(track)
 
 
 def _source_ref_for_ticketed_video(video_id: str) -> Optional[str]:

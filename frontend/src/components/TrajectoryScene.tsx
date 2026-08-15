@@ -143,7 +143,7 @@ export function TrajectoryScene({
   onSelect: (id: string | null) => void;
 }) {
   return (
-    <div className="h-[26rem] overflow-hidden rounded-xl border border-zinc-200 bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900">
+    <div className="h-[26rem] overflow-hidden rounded-card border border-line bg-fill ">
       <Canvas camera={{ position: [3.2, 2.4, 3.2], fov: 45 }}>
         <color attach="background" args={["#fafafa"]} />
         <ambientLight intensity={0.8} />
@@ -194,15 +194,15 @@ export function TrajectoryLegend({ set }: { set: TrajectorySet }) {
     <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-[11px]">
       <span className="inline-flex items-center gap-1.5">
         <span className="h-0.5 w-4 rounded" style={{ background: "#3987e5" }} />
-        <span className="text-zinc-500">above the floor</span>
+        <span className="text-ink-muted">above the floor</span>
       </span>
       <span className="inline-flex items-center gap-1.5">
         <span className="h-0.5 w-4 rounded" style={{ background: "#eb6834" }} />
-        <span className="text-zinc-500">
+        <span className="text-ink-muted">
           below it, {pct.toFixed(1)} percent of points
         </span>
       </span>
-      <span className="font-mono tabular-nums text-zinc-500">
+      <span className="font-mono tabular-nums text-ink-muted">
         {set.n_trajectories_with_sub_floor} of {set.trajectories.length} paths
         affected
       </span>

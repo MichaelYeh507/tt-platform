@@ -41,13 +41,13 @@ function Picker({
 }) {
   return (
     <label className="flex flex-col gap-1.5">
-      <span className="text-[11px] uppercase tracking-wide text-zinc-400">
+      <span className="text-[11px] uppercase tracking-wide text-ink-faint">
         {label}
       </span>
       <select
         value={value ?? ""}
         onChange={(event) => onChange(event.target.value)}
-        className="rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm dark:border-zinc-800 dark:bg-zinc-900"
+        className="rounded-control border border-line bg-surface-1 px-3 py-2 text-sm "
       >
         <option value="">Choose a match</option>
         {matches.map((match) => (
@@ -69,7 +69,7 @@ function Side({
 }) {
   if (!match || !analytics) {
     return (
-      <div className="rounded-xl border border-dashed border-zinc-200 p-8 text-center text-sm text-zinc-500 dark:border-zinc-800">
+      <div className="rounded-card border border-dashed border-line p-8 text-center text-sm text-ink-muted ">
         Choose a match.
       </div>
     );
@@ -92,19 +92,19 @@ function Side({
   ];
 
   return (
-    <div className="rounded-xl border border-zinc-200 p-5 dark:border-zinc-800">
+    <div className="rounded-card border border-line p-5 ">
       <h2 className="font-medium tracking-tight">{match.title}</h2>
       <Link
         href={`/dashboard/matches/${match.id}/analytics`}
-        className="mt-0.5 inline-block text-[11px] text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100"
+        className="mt-0.5 inline-block text-[11px] text-ink-muted hover:text-ink "
       >
         Full analytics
       </Link>
 
-      <dl className="mt-4 divide-y divide-zinc-100 dark:divide-zinc-900">
+      <dl className="mt-4 divide-y divide-line">
         {rows.map(([term, value]) => (
           <div key={term} className="flex justify-between gap-3 py-2">
-            <dt className="text-sm text-zinc-500">{term}</dt>
+            <dt className="text-sm text-ink-muted">{term}</dt>
             <dd className="font-mono text-sm tabular-nums">{value}</dd>
           </div>
         ))}
@@ -155,7 +155,7 @@ export default function ComparePage() {
 
   if (!configured) {
     return (
-      <div className="mx-auto max-w-md px-6 py-24 text-sm text-zinc-500">
+      <div className="mx-auto max-w-md px-6 py-24 text-sm text-ink-muted">
         Supabase is not configured.
       </div>
     );
@@ -172,7 +172,7 @@ export default function ComparePage() {
     <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6">
       <header>
         <h1 className="text-2xl font-semibold tracking-tight">Compare</h1>
-        <p className="mt-2 max-w-2xl text-sm leading-relaxed text-zinc-500 dark:text-zinc-400">
+        <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink-muted">
           The same quantities, computed the same way, at the same scale. There
           is no similarity score and no composite index here: those are model
           inference rendered as measurement, and this project does not ship
@@ -181,7 +181,7 @@ export default function ComparePage() {
       </header>
 
       {error && (
-        <p className="mt-6 rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:bg-rose-950/40 dark:text-rose-400">
+        <p className="mt-6 rounded-control bg-alarm-soft px-4 py-3 text-sm text-alarm ">
           {error}
         </p>
       )}
@@ -211,7 +211,7 @@ export default function ComparePage() {
           <h2 className="text-sm font-semibold tracking-tight">
             How much to trust either side
           </h2>
-          <p className="mt-1 max-w-2xl text-[11px] leading-relaxed text-zinc-500">
+          <p className="mt-1 max-w-2xl text-[11px] leading-relaxed text-ink-muted">
             These describe the pipeline, not one match, so they apply equally to
             both columns. A difference between the columns smaller than the
             interval below is not a difference.

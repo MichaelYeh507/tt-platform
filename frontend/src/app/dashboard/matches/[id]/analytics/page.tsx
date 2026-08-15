@@ -69,7 +69,7 @@ export default function AnalyticsPage(
 
   if (!configured) {
     return (
-      <div className="mx-auto max-w-md px-6 py-24 text-sm text-zinc-500">
+      <div className="mx-auto max-w-md px-6 py-24 text-sm text-ink-muted">
         Supabase is not configured.
       </div>
     );
@@ -80,7 +80,7 @@ export default function AnalyticsPage(
   if (error) {
     return (
       <div className="mx-auto max-w-3xl px-6 py-24">
-        <p className="rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:bg-rose-950/40 dark:text-rose-400">
+        <p className="rounded-control bg-alarm-soft px-4 py-3 text-sm text-alarm ">
           {error}
         </p>
       </div>
@@ -96,7 +96,7 @@ export default function AnalyticsPage(
     <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6">
       <Link
         href={`/dashboard/matches/${id}`}
-        className="inline-flex items-center gap-1.5 text-sm text-zinc-500 transition-colors hover:text-zinc-900 dark:hover:text-zinc-100"
+        className="inline-flex items-center gap-1.5 text-sm text-ink-muted transition-colors hover:text-ink "
       >
         <ArrowLeft className="size-4" aria-hidden />
         Match
@@ -105,7 +105,7 @@ export default function AnalyticsPage(
       <header className="mt-4 flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Analytics</h1>
-          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-zinc-500 dark:text-zinc-400">
+          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink-muted">
             Every card carries the count it was computed over, and the
             measurement that says how far to trust it. Where there is no
             measurement, the card says so rather than leaving it out.
@@ -118,7 +118,7 @@ export default function AnalyticsPage(
           onClick={() =>
             setBasis(basis === "segmented" ? "rules_correct" : "segmented")
           }
-          className="rounded-lg border border-zinc-200 px-3 py-1.5 text-xs text-zinc-500 transition-colors hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-900"
+          className="rounded-control border border-line px-3 py-1.5 text-xs text-ink-muted transition-colors hover:bg-fill "
         >
           {basis === "segmented" ? "As segmented" : "Rules correct"}
         </button>
@@ -193,14 +193,14 @@ export default function AnalyticsPage(
       {/* Stroke splits have no chart because there are no strokes. A card with
           an empty chart in it would read as a rendering failure; this reads as
           what it is. */}
-      <section className="mt-6 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-950">
+      <section className="mt-6 rounded-card border border-line bg-surface-1 p-5 ">
         <h2 className="text-sm font-semibold tracking-tight">
           Forehand and backhand
         </h2>
-        <p className="mt-0.5 font-mono text-xs tabular-nums text-zinc-500">
+        <p className="mt-0.5 font-mono text-xs tabular-nums text-ink-muted">
           n = {data.stroke_split.n} strokes
         </p>
-        <p className="mt-3 max-w-2xl text-[11px] leading-relaxed text-zinc-500">
+        <p className="mt-3 max-w-2xl text-[11px] leading-relaxed text-ink-muted">
           The stroke classifier is not built, so there is nothing to split. The
           gate below is separate: even once strokes exist, the split stays
           unqualified until 200 labeled strokes measure how often the side is

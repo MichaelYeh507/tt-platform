@@ -57,12 +57,12 @@ export function ChartFrame({
   const [showTable, setShowTable] = useState(false);
 
   return (
-    <section className="rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-950">
+    <section className="rounded-card border border-line bg-surface-1 p-5 ">
       <header className="flex flex-wrap items-baseline justify-between gap-3">
         <div>
           <h2 className="text-sm font-semibold tracking-tight">{title}</h2>
           {/* The denominator, in front of the shape rather than behind it. */}
-          <p className="mt-0.5 font-mono text-xs tabular-nums text-zinc-500">
+          <p className="mt-0.5 font-mono text-xs tabular-nums text-ink-muted">
             n = {n} {nLabel}
           </p>
         </div>
@@ -71,7 +71,7 @@ export function ChartFrame({
           type="button"
           onClick={() => setShowTable(!showTable)}
           aria-pressed={showTable}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-2 py-1 text-[11px] text-zinc-500 transition-colors hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-900"
+          className="inline-flex items-center gap-1.5 rounded-control border border-line px-2 py-1 text-[11px] text-ink-muted transition-colors hover:bg-fill "
         >
           {showTable ? (
             <BarChart3 className="size-3" aria-hidden />
@@ -85,14 +85,14 @@ export function ChartFrame({
       <div className="mt-4">{showTable ? table : chart}</div>
 
       {caption && (
-        <p className="mt-3 text-[11px] leading-relaxed text-zinc-500">
+        <p className="mt-3 text-[11px] leading-relaxed text-ink-muted">
           {caption}
         </p>
       )}
 
       {claim && (
-        <div className="mt-4 border-t border-zinc-100 pt-4 dark:border-zinc-900">
-          <p className="mb-2 text-[11px] font-medium uppercase tracking-wide text-zinc-400">
+        <div className="mt-4 border-t border-line pt-4 ">
+          <p className="mb-2 text-[11px] font-medium uppercase tracking-wide text-ink-faint">
             How much to trust this
           </p>
           <ClaimCard claim={claim} />
@@ -100,23 +100,23 @@ export function ChartFrame({
       )}
 
       {unvalidated && (
-        <div className="mt-4 border-t border-zinc-100 pt-4 dark:border-zinc-900">
-          <p className="mb-2 text-[11px] font-medium uppercase tracking-wide text-zinc-400">
+        <div className="mt-4 border-t border-line pt-4 ">
+          <p className="mb-2 text-[11px] font-medium uppercase tracking-wide text-ink-faint">
             How much to trust this
           </p>
           {/* Amber and an alert icon rather than the neutral zinc a gated card
               wears. A gated card is a promise with a counter on it; this is not
               a promise, and the two must not look alike. */}
-          <div className="flex gap-2.5 rounded-xl border border-dashed border-amber-500/40 bg-amber-500/5 p-4">
+          <div className="flex gap-2.5 rounded-card border border-dashed border-caution/40 bg-caution-soft p-4">
             <AlertTriangle
-              className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-500"
+              className="mt-0.5 size-4 shrink-0 text-caution"
               aria-hidden
             />
             <div>
-              <p className="text-xs font-medium text-amber-700 dark:text-amber-500">
+              <p className="text-xs font-medium text-caution">
                 Not validated
               </p>
-              <p className="mt-1 text-[11px] leading-relaxed text-zinc-600 dark:text-zinc-400">
+              <p className="mt-1 text-[11px] leading-relaxed text-ink-muted">
                 {unvalidated}
               </p>
             </div>

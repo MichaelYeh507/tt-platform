@@ -535,6 +535,66 @@ class NoIntervalClaimOut(BaseModel):
 # route answered 500, which published nothing but explained nothing either.
 ClaimOut = MeasuredClaimOut | GatedClaimOut | NoIntervalClaimOut
 
+class BallPointOut(BaseModel):
+    """Where the detector put the ball on one frame, in source pixels."""
+
+    model_config = _FROM_DATACLASS
+    frame_idx: int
+    x_px: float
+    y_px: float
+
+
+class BounceMarkOut(BaseModel):
+    """A bounce, and the pixel to draw it at when one is knowable.
+
+    `x_px` is null when the bounce frame carries no detection. That is not a
+    missing field to be filled in later: the bounce was found in 3D and the
+    image position comes from an observation of the ball, so with no observation
+    there is no position. The mark still travels so the readout can say that a
+    bounce here could not be placed.
+    """
+
+    model_config = _FROM_DATACLASS
+    frame_idx: int
+    x_m: Optional[float]
+    y_m: Optional[float]
+    side: Optional[str]
+    x_px: Optional[float]
+    y_px: Optional[float]
+
+
+class BallTrackOut(BaseModel):
+    """One window of per frame ball positions, for the overlay on the footage.
+
+    **Nothing here is a rate and nothing here may be divided.**
+    `n_frames_with_a_point` over `n_frames_requested` describes how much of the
+    window the detector emitted a position for. It is not `ball_detection_rate`,
+    which asks whether an emitted position is *correct*, is gated at 500 labeled
+    frames and has zero. Anything rendering these two counts has to keep them
+    apart, because a reader who divides them will believe they have been shown a
+    detection accuracy that nothing in this project has measured.
+
+    `n_jobs` is provenance. More than one means the window straddles two detect
+    runs, which happens because several videos carry overlapping jobs; the row
+    picked for each frame is the newest job's.
+    """
+
+    model_config = _FROM_DATACLASS
+    video_id: str
+    source_ref: str
+    fps: Optional[float]
+    width: Optional[int]
+    height: Optional[int]
+    from_frame: int
+    to_frame: int
+    points: list[BallPointOut]
+    bounces: list[BounceMarkOut]
+    n_frames_requested: int
+    n_frames_with_a_point: int
+    n_bounces_without_a_pixel: int
+    n_jobs: int
+
+
 _CLAIM_MODELS = {
     "measured": MeasuredClaimOut,
     "gated": GatedClaimOut,

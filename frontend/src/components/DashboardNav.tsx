@@ -45,13 +45,13 @@ export function DashboardNav() {
   const pathname = usePathname();
 
   return (
-    <header className="sticky top-0 z-40 border-b border-zinc-200 bg-white/80 backdrop-blur-md dark:border-zinc-800 dark:bg-zinc-950/80">
+    <header className="sticky top-0 z-40 border-b border-line bg-surface-0/80 backdrop-blur-md /80">
       <div className="mx-auto flex h-14 max-w-7xl items-center gap-1 px-4 sm:px-6">
         <Link
           href="/dashboard/evidence"
           className="mr-3 shrink-0 font-mono text-sm font-semibold tracking-tight"
         >
-          tt<span className="text-zinc-400">-</span>platform
+          tt<span className="text-ink-faint">-</span>platform
         </Link>
 
         <nav className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto">
@@ -64,7 +64,7 @@ export function DashboardNav() {
                   key={href}
                   aria-disabled
                   title="Not built yet"
-                  className="flex shrink-0 cursor-not-allowed items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm text-zinc-300 dark:text-zinc-700"
+                  className="flex shrink-0 cursor-not-allowed items-center gap-1.5 rounded-control px-2.5 py-1.5 text-sm text-ink-faint"
                 >
                   <Icon className="size-4" aria-hidden />
                   {label}
@@ -78,10 +78,10 @@ export function DashboardNav() {
                 href={href}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm transition-colors",
+                  "flex shrink-0 items-center gap-1.5 rounded-control px-2.5 py-1.5 text-sm transition-colors",
                   active
-                    ? "bg-zinc-100 font-medium text-zinc-900 dark:bg-zinc-900 dark:text-zinc-100"
-                    : "text-zinc-500 hover:bg-zinc-50 hover:text-zinc-900 dark:hover:bg-zinc-900/60 dark:hover:text-zinc-100",
+                    ? "bg-fill font-medium text-ink  "
+                    : "text-ink-muted hover:bg-fill hover:text-ink",
                 )}
               >
                 <Icon className="size-4" aria-hidden />

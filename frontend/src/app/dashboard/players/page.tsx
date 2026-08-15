@@ -44,7 +44,7 @@ export default function PlayersPage() {
 
   if (!configured) {
     return (
-      <div className="mx-auto max-w-md px-6 py-24 text-sm text-zinc-500">
+      <div className="mx-auto max-w-md px-6 py-24 text-sm text-ink-muted">
         Supabase is not configured.
       </div>
     );
@@ -57,30 +57,30 @@ export default function PlayersPage() {
     <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6">
       <header>
         <h1 className="text-2xl font-semibold tracking-tight">Players</h1>
-        <p className="mt-2 max-w-2xl text-sm leading-relaxed text-zinc-500 dark:text-zinc-400">
+        <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink-muted">
           Per player aggregates across matches, gated the same way every other
           rate on this site is.
         </p>
       </header>
 
       {error && (
-        <p className="mt-6 rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:bg-rose-950/40 dark:text-rose-400">
+        <p className="mt-6 rounded-control bg-alarm-soft px-4 py-3 text-sm text-alarm ">
           {error}
         </p>
       )}
 
       {players.length === 0 ? (
-        <div className="mt-8 rounded-xl border border-dashed border-zinc-200 p-8 dark:border-zinc-800">
-          <Users className="size-5 text-zinc-400" aria-hidden />
+        <div className="mt-8 rounded-card border border-dashed border-line p-8 ">
+          <Users className="size-5 text-ink-faint" aria-hidden />
           <h2 className="mt-3 text-sm font-medium">No players are recorded</h2>
-          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-zinc-500 dark:text-zinc-400">
+          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink-muted">
             This is deliberate and not a gap waiting to be filled. The corpus is
             TTHQ broadcast footage, and TTHQ publishes video identifiers rather
             than fixtures, so nothing in it names who is playing. The four
             matches were derived from the manifest key that recorded where each
             clip came from, and their player fields were left empty.
           </p>
-          <p className="mt-3 max-w-2xl text-sm leading-relaxed text-zinc-500 dark:text-zinc-400">
+          <p className="mt-3 max-w-2xl text-sm leading-relaxed text-ink-muted">
             Filling them from a broadcast would mean reading names off a
             scoreboard and asserting them as data. That is the same failure as
             publishing a rate with no denominator, one level down in the stack,
@@ -88,14 +88,14 @@ export default function PlayersPage() {
           </p>
         </div>
       ) : (
-        <ul className="mt-8 divide-y divide-zinc-100 rounded-xl border border-zinc-200 dark:divide-zinc-900 dark:border-zinc-800">
+        <ul className="mt-8 divide-y divide-line rounded-card border border-line ">
           {players.map((player) => (
             <li
               key={player.id}
               className="flex items-baseline justify-between px-4 py-3"
             >
               <span className="text-sm font-medium">{player.full_name}</span>
-              <span className="font-mono text-xs tabular-nums text-zinc-500">
+              <span className="font-mono text-xs tabular-nums text-ink-muted">
                 {player.handedness ?? "handedness unknown"} ·{" "}
                 {player.match_count} matches
               </span>

@@ -29,7 +29,7 @@ export function RallyTimeline({
   const total = video.frame_count ?? 0;
   if (total <= 0) {
     return (
-      <p className="text-xs text-zinc-500">
+      <p className="text-xs text-ink-muted">
         {video.source_ref} has no frame count recorded, so its rallies cannot be
         placed on an axis.
       </p>
@@ -49,17 +49,17 @@ export function RallyTimeline({
           {video.is_range_cut && (
             // Its frame 0 is not the source's frame 0. Worth saying on the axis
             // itself, because the axis is the thing that would mislead.
-            <span className="ml-2 rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] font-normal text-zinc-500 dark:bg-zinc-900">
+            <span className="ml-2 rounded bg-fill px-1.5 py-0.5 text-[10px] font-normal text-ink-muted ">
               range cut, own frame 0
             </span>
           )}
         </h3>
-        <span className="font-mono text-[11px] tabular-nums text-zinc-500">
+        <span className="font-mono text-[11px] tabular-nums text-ink-muted">
           {rallies.length} rallies · {total.toLocaleString()} frames
         </span>
       </div>
 
-      <div className="relative mt-2 h-8 overflow-hidden rounded-lg bg-zinc-100 dark:bg-zinc-900">
+      <div className="relative mt-2 h-8 overflow-hidden rounded-control bg-fill">
         {rallies.map((rally) => {
           const left = (rally.start_frame / total) * 100;
           const width = ((rally.end_frame - rally.start_frame) / total) * 100;
@@ -74,8 +74,8 @@ export function RallyTimeline({
               className={cn(
                 "absolute top-0 h-full transition-colors",
                 isSelected
-                  ? "bg-sky-500"
-                  : "bg-zinc-400 hover:bg-zinc-500 dark:bg-zinc-600 dark:hover:bg-zinc-500",
+                  ? "bg-accent"
+                  : "bg-line-strong hover:bg-ink-faint",
               )}
               style={{
                 left: `${left}%`,
@@ -88,7 +88,7 @@ export function RallyTimeline({
         })}
       </div>
 
-      <p className="mt-1.5 text-[11px] text-zinc-500">
+      <p className="mt-1.5 text-[11px] text-ink-muted">
         {((covered / total) * 100).toFixed(1)} percent of this video is inside a
         produced rally. Broadcast footage measures about 10.7 percent rally, so
         an empty looking bar is the footage rather than a gap.

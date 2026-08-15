@@ -26,9 +26,9 @@ import { cn } from "@/lib/cn";
 
 const STATUS_STYLE: Record<string, string> = {
   succeeded: "text-emerald-700 dark:text-emerald-500",
-  failed: "text-rose-700 dark:text-rose-500",
+  failed: "text-alarm dark:text-rose-500",
   running: "text-sky-700 dark:text-sky-500",
-  queued: "text-zinc-500",
+  queued: "text-ink-muted",
 };
 
 function hours(seconds: number | null): string {
@@ -45,15 +45,15 @@ function ms(value: number | null): string {
 function JobRow({ job }: { job: Job }) {
   return (
     <>
-      <tr className="hover:bg-zinc-50 dark:hover:bg-zinc-900/40">
+      <tr className="hover:bg-fill ">
         <td className="px-3 py-2 font-mono text-xs">{job.kind}</td>
-        <td className="px-3 py-2 font-mono text-xs text-zinc-500">
+        <td className="px-3 py-2 font-mono text-xs text-ink-muted">
           {job.source_ref}
         </td>
         <td
           className={cn(
             "px-3 py-2 text-xs font-medium",
-            STATUS_STYLE[job.status] ?? "text-zinc-500",
+            STATUS_STYLE[job.status] ?? "text-ink-muted",
           )}
         >
           {job.status}
@@ -61,22 +61,22 @@ function JobRow({ job }: { job: Job }) {
         <td className="px-3 py-2 text-right font-mono text-xs tabular-nums">
           {hours(job.wall_clock_s)}
         </td>
-        <td className="px-3 py-2 text-right font-mono text-xs tabular-nums text-zinc-500">
+        <td className="px-3 py-2 text-right font-mono text-xs tabular-nums text-ink-muted">
           {job.compute_n ?? ""}
         </td>
         <td className="px-3 py-2 text-right font-mono text-xs tabular-nums">
           {ms(job.compute_p50_ms)}
         </td>
-        <td className="px-3 py-2 text-right font-mono text-xs tabular-nums text-zinc-500">
+        <td className="px-3 py-2 text-right font-mono text-xs tabular-nums text-ink-muted">
           {ms(job.compute_p95_ms)}
         </td>
-        <td className="px-3 py-2 text-right font-mono text-xs tabular-nums text-zinc-500">
+        <td className="px-3 py-2 text-right font-mono text-xs tabular-nums text-ink-muted">
           {ms(job.compute_max_ms)}
         </td>
-        <td className="px-3 py-2 text-right font-mono text-xs tabular-nums text-zinc-500">
+        <td className="px-3 py-2 text-right font-mono text-xs tabular-nums text-ink-muted">
           {job.peak_mem_mb === null ? "" : job.peak_mem_mb.toFixed(0)}
           {job.peak_mem_source && (
-            <span className="ml-1 text-[10px] text-zinc-400">
+            <span className="ml-1 text-[10px] text-ink-faint">
               {job.peak_mem_source === "cuda_allocated" ? "gpu" : "rss"}
             </span>
           )}
@@ -85,7 +85,7 @@ function JobRow({ job }: { job: Job }) {
       {job.error && (
         <tr>
           <td colSpan={9} className="px-3 pb-2">
-            <p className="rounded-md bg-rose-50 px-2.5 py-1.5 font-mono text-[11px] leading-relaxed text-rose-700 dark:bg-rose-950/30 dark:text-rose-400">
+            <p className="rounded-control bg-alarm-soft px-2.5 py-1.5 font-mono text-[11px] leading-relaxed text-alarm dark:bg-rose-950/30 ">
               {job.error}
             </p>
           </td>
@@ -118,7 +118,7 @@ export default function JobsPage() {
 
   if (!configured) {
     return (
-      <div className="mx-auto max-w-md px-6 py-24 text-sm text-zinc-500">
+      <div className="mx-auto max-w-md px-6 py-24 text-sm text-ink-muted">
         Supabase is not configured.
       </div>
     );
@@ -132,7 +132,7 @@ export default function JobsPage() {
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Jobs</h1>
-          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-zinc-500 dark:text-zinc-400">
+          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink-muted">
             {view.n_total} jobs, {view.n_failed} failed,{" "}
             {hours(view.total_wall_clock_s)} of wall clock. Per call timing is
             shown as a distribution because a total cannot tell a uniformly slow
@@ -143,19 +143,19 @@ export default function JobsPage() {
           type="button"
           onClick={() => setFailedOnly(!failedOnly)}
           aria-pressed={failedOnly}
-          className="rounded-lg border border-zinc-200 px-3 py-1.5 text-xs text-zinc-500 transition-colors hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-900"
+          className="rounded-control border border-line px-3 py-1.5 text-xs text-ink-muted transition-colors hover:bg-fill "
         >
           {failedOnly ? "All jobs" : "Failures only"}
         </button>
       </header>
 
       {error && (
-        <p className="mt-6 rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:bg-rose-950/40 dark:text-rose-400">
+        <p className="mt-6 rounded-control bg-alarm-soft px-4 py-3 text-sm text-alarm ">
           {error}
         </p>
       )}
 
-      <div className="mt-6 flex flex-wrap gap-x-6 gap-y-2 text-xs text-zinc-500">
+      <div className="mt-6 flex flex-wrap gap-x-6 gap-y-2 text-xs text-ink-muted">
         {view.hardware.map((h) => (
           <span key={h} className="inline-flex items-center gap-1.5">
             <Cpu className="size-3.5" aria-hidden />
@@ -174,22 +174,22 @@ export default function JobsPage() {
         {view.by_kind.map((k) => (
           <div
             key={k.kind}
-            className="rounded-xl border border-zinc-200 p-4 dark:border-zinc-800"
+            className="rounded-card border border-line p-4 "
           >
             <div className="flex items-baseline justify-between">
               <h2 className="font-mono text-xs">{k.kind}</h2>
               {k.n_failed > 0 && (
-                <span className="inline-flex items-center gap-1 text-[11px] text-rose-600 dark:text-rose-500">
+                <span className="inline-flex items-center gap-1 text-[11px] text-alarm dark:text-rose-500">
                   <AlertTriangle className="size-3" aria-hidden />
                   {k.n_failed} failed
                 </span>
               )}
             </div>
             <p className="mt-2 font-mono text-2xl tabular-nums">{k.n_total}</p>
-            <p className="mt-1 text-[11px] text-zinc-500">
+            <p className="mt-1 text-[11px] text-ink-muted">
               {k.n_succeeded} succeeded · {hours(k.wall_clock_s)}
             </p>
-            <p className="mt-0.5 text-[11px] text-zinc-500">
+            <p className="mt-0.5 text-[11px] text-ink-muted">
               {k.median_p50_ms === null
                 ? "no per call timing reported"
                 : `median p50 ${k.median_p50_ms.toFixed(0)} ms`}
@@ -198,9 +198,9 @@ export default function JobsPage() {
         ))}
       </div>
 
-      <div className="mt-8 overflow-x-auto rounded-xl border border-zinc-200 dark:border-zinc-800">
+      <div className="mt-8 overflow-x-auto rounded-card border border-line">
         <table className="w-full min-w-[56rem] text-left text-sm">
-          <thead className="border-b border-zinc-200 bg-zinc-50 text-xs uppercase tracking-wide text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900/50">
+          <thead className="border-b border-line bg-fill text-xs uppercase tracking-wide text-ink-muted ">
             <tr>
               <th className="px-3 py-2.5 font-medium">Kind</th>
               <th className="px-3 py-2.5 font-medium">Source</th>
@@ -213,7 +213,7 @@ export default function JobsPage() {
               <th className="px-3 py-2.5 text-right font-medium">Peak MB</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-zinc-100 dark:divide-zinc-900">
+          <tbody className="divide-y divide-line">
             {view.jobs.map((job) => (
               <JobRow key={job.id} job={job} />
             ))}
@@ -221,7 +221,7 @@ export default function JobsPage() {
         </table>
       </div>
 
-      <p className="mt-4 max-w-3xl text-[11px] leading-relaxed text-zinc-500">
+      <p className="mt-4 max-w-3xl text-[11px] leading-relaxed text-ink-muted">
         Reading the distribution: a uniform slowdown shifts p50, p95 and max
         together and is what running on battery looks like on this machine,
         measured at 2.8x. A single stall leaves p50 alone and pushes max far

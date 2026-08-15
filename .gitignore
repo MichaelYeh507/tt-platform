@@ -36,3 +36,7 @@ __pycache__/
 # node
 node_modules/
 .next/
+
+# Dev server logs. The API is run with --reload during development and its
+# output is a local artefact, never part of the record.
+*.log

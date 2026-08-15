@@ -124,61 +124,59 @@ overstating what it has; 03 is the exception and goes the other way.
 
 START HERE
 
-**A design pass, before Phase 6.** Phase 5 built all ten surfaces and the owner
-then reviewed them in a browser and judged that the site looks like a mess. That
-is a verdict on the visual design and not on correctness: the gating, the numbers
-and the tests were not the complaint. Phase 6's demo GIF would otherwise record a
-product that looks like a prototype, so the design pass comes first.
+**The design pass ran on 2026-08-14. Half of it is done and the half that needs
+open-design.ai is not.** Read `docs/OPEN-DESIGN-SETUP.md` first: it carries the
+setup steps for this machine, the three guards, and the brief to paste.
 
-**The cause is measured, not a matter of taste.** `rounded-xl border
-border-zinc-200` is hand written **15 times**, `border-zinc-200` appears **36
-times**, six radius values are in use with no scale, and
-`frontend/src/components/ui/` does not exist. No primitive layer, so a card was
-copied fifteen times and fifteen cards drift.
+**Done, and verified through the running product rather than only in pytest.**
 
-**Do these in order. The first one makes the rest cheap.**
+1. **Tokens, radius and elevation.** `app/globals.css` holds surface, line, ink,
+   accent, caution and alarm roles under `@theme inline`, re-pointed by `.dark`.
+   **Zero `zinc-` utilities remain anywhere in `src`**, against 36 uses of
+   `border-zinc-200` alone before. Radius is three named values plus
+   `rounded-full`. `src/lib/palette.test.ts` reads the stylesheet back and
+   recomputes every contrast ratio written in it.
+2. **Primitives.** `components/ui/`: Card, Button, Badge, Stat, EmptyState,
+   SectionHeading, PageShell, and a motion pair. `Claim.tsx` sits on them with
+   its logic untouched.
+3. **Dark by default**, with the toggle still working and the chart ramp
+   re-validated against the new ground.
+4. **The overlay and the bounce markers**, which is the Phase 5 scope gap
+   closed. `GET /videos/{id}/ball-track` plus `BallOverlay` on the match page.
+5. **Motion**, as a small vocabulary in `components/ui/motion.tsx`.
 
-1. Tokens, a radius and elevation scale, and `Card` / `Button` / `Badge` / `Stat`
-   primitives, then refactor the 15 hand built cards onto `Card`. `cva`, `clsx`
-   and `tailwind-merge` are already installed and unused.
-2. Dark by default. Re-validate the sequential chart ramp against the new
-   surface; it was checked against `#ffffff` and `#09090b` and is monotonic in
-   relative luminance, 0.743 down to 0.038.
-3. **The video page as hero, including the two things spec section 9 asked for
-   and Phase 5 did not build**: a trajectory overlay on the video and bounce
-   markers. `/dashboard/matches/[id]` has a player, a rally timeline and a
-   separate 3D scene below it, and nothing drawn on the footage.
-4. Motion: page transitions, card entrances, timeline scrub feedback.
-5. Sweep the remaining pages onto the primitives.
+**Not done, and this is the part that needs the tool.** Eleven panels are still
+hand built from token classNames rather than from `Card`, and only five files
+import the primitives. The colour layer landed everywhere; the component layer
+landed on the surfaces the brief prioritised. The visual direction itself, the
+thing the owner asked for when he said the site looks like a mess and should
+look the part, has not been applied: what exists now is coherent rather than
+striking.
 
-**The overlay is real data and is already in the database, unused.** 80,936 ball
-detections carry `x_px` and `y_px` per frame on 1920x1080 footage, frame indices
-1 to 29,999. Drive it from `video.currentTime * fps -> frame -> detection`. Where
-a frame has no detection, draw nothing: do not interpolate something plausible.
+**Three things the pass found that constrain what comes next.**
 
-**The design tool is `open-design.ai`, chosen 2026-08-14.** It is local first and
-Apache-2.0, and **drives the coding agent already running here rather than
-generating in a cloud**, writing real runnable files straight into the project
-directory. So the usual worry, unportable output against Next 16 and Tailwind v4,
-matters less: the agent can read `frontend/AGENTS.md` and
-`node_modules/next/dist/docs/`.
+1. **A marker on the footage is not evidence the ball is there.** Measured over
+   all 80,936 detection rows: no null coordinates, no `visible = false`, and
+   every frame inside a detect job's range carries a position. The detector
+   never declines to answer, so a gap in the overlay is footage no job covered,
+   7,552 such frames on video 01 and 5,504 on video 10. A caption saying the
+   marker "blinks out during occlusions" was written and then corrected, because
+   it was false.
+2. **`detections` is keyed by `job_id` and several videos have overlapping detect
+   jobs.** Video 01 has four covering frames 1 to 299. Anything reading
+   detections must pick one row per frame deterministically or it renders four
+   balls that differ in the seventh decimal and looks perfect.
+3. **Two contrast ratios that were already in `globals.css` were wrong**, found
+   by the new test on its first run. Corrected in place. The lesson is the
+   general one: a number in a comment is a claim, and this repo now checks these
+   ones.
 
-**The risk inverts instead: it writes into this repo directly.** Three guards.
-
-  1. Point it at `CLAUDE.md`. Generated dashboards otherwise arrive carrying
-     shot quality, similarity and win probability, all banned by hard rule 2.
-  2. `components/Claim.tsx`, `lib/claim.ts` and `components/charts/` are off
-     limits to it. Their logic is the product; only classNames may change.
-  3. It advertises "152+ design systems". Tell it to extend the tokens already in
-     `app/globals.css` rather than installing a second system beside them.
-
-The design brief to give it is at the end of this file.
-
-**The guard.** `Claim.tsx` and `lib/claim.ts` keep their logic and only their
-classNames change. Every metric card needs four slots: value, n as `93 / 200`,
-interval, and method label. Three visually distinct states: measured, gated with
-`have of need` plus its rationale, and unvalidated in amber. **If a claim test
-fails during a styling change, the change is wrong.**
+**The guard for whatever lands next.** `Claim.tsx`, `lib/claim.ts` and
+`components/charts/` keep their logic and only their classNames change. Every
+metric card needs four slots: value, n as `93 / 200`, interval, and method
+label. Three visually distinct states: measured, gated with `have of need` plus
+its rationale, and unvalidated in amber. **If a claim test fails during a styling
+change, the change is wrong.**
 
 **One framing correction worth carrying.** I argued for "an instrument, not a
 highlight reel" and for restraint. The owner rejected that and wants it to look

@@ -9,6 +9,7 @@
 
 import { useState } from "react";
 
+import { Button } from "@/components/ui";
 import { getSupabase } from "@/lib/supabase";
 
 export function SignIn({ title, note }: { title: string; note?: string }) {
@@ -30,13 +31,13 @@ export function SignIn({ title, note }: { title: string; note?: string }) {
     <div className="mx-auto max-w-md px-6 py-24">
       <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
       {note && (
-        <p className="mt-2 text-sm leading-relaxed text-zinc-500 dark:text-zinc-400">
+        <p className="mt-2 text-sm leading-relaxed text-ink-muted">
           {note}
         </p>
       )}
 
       {sent ? (
-        <p className="mt-6 text-sm text-zinc-600 dark:text-zinc-300">
+        <p className="mt-6 text-sm text-ink-muted">
           Check {email} for a sign-in link.
         </p>
       ) : (
@@ -47,16 +48,16 @@ export function SignIn({ title, note }: { title: string; note?: string }) {
             value={email}
             onChange={(event) => setEmail(event.target.value)}
             placeholder="you@example.com"
-            className="flex-1 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm outline-none placeholder:text-zinc-400 focus:ring-2 focus:ring-zinc-900/10 dark:border-zinc-800 dark:bg-zinc-900 dark:focus:ring-zinc-100/10"
+            className="flex-1 rounded-control border border-line bg-surface-1 px-3 py-2 text-sm text-ink outline-none placeholder:text-ink-faint focus:border-accent"
           />
-          <button className="rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-zinc-700 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300">
+          <Button type="submit" variant="primary" size="lg">
             Send link
-          </button>
+          </Button>
         </form>
       )}
 
       {error && (
-        <p className="mt-4 text-sm text-rose-600 dark:text-rose-400">{error}</p>
+        <p className="mt-4 text-sm text-alarm">{error}</p>
       )}
     </div>
   );

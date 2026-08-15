@@ -24,7 +24,7 @@ import { getSupabase } from "@/lib/supabase";
 function Row({ term, value }: { term: string; value: string }) {
   return (
     <div className="flex flex-wrap justify-between gap-3 py-2.5">
-      <dt className="text-sm text-zinc-500">{term}</dt>
+      <dt className="text-sm text-ink-muted">{term}</dt>
       <dd className="font-mono text-sm">{value}</dd>
     </div>
   );
@@ -41,7 +41,7 @@ export default function SettingsPage() {
 
   if (!configured) {
     return (
-      <div className="mx-auto max-w-md px-6 py-24 text-sm text-zinc-500">
+      <div className="mx-auto max-w-md px-6 py-24 text-sm text-ink-muted">
         Supabase is not configured. Set NEXT_PUBLIC_SUPABASE_URL and
         NEXT_PUBLIC_SUPABASE_ANON_KEY in frontend/.env.local.
       </div>
@@ -58,7 +58,7 @@ export default function SettingsPage() {
 
       <section className="mt-8">
         <h2 className="text-sm font-semibold tracking-tight">Profile</h2>
-        <dl className="mt-3 divide-y divide-zinc-100 rounded-xl border border-zinc-200 px-4 dark:divide-zinc-900 dark:border-zinc-800">
+        <dl className="mt-3 divide-y divide-line rounded-card border border-line px-4 ">
           <Row term="Signed in as" value={session.user.email ?? "unknown"} />
           <Row
             term="Role"
@@ -68,7 +68,7 @@ export default function SettingsPage() {
         <button
           type="button"
           onClick={() => setSigningOut(true)}
-          className="mt-4 rounded-lg border border-zinc-200 px-3 py-1.5 text-sm text-zinc-600 transition-colors hover:bg-zinc-50 dark:border-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-900"
+          className="mt-4 rounded-control border border-line px-3 py-1.5 text-sm text-ink-muted transition-colors hover:bg-fill "
         >
           Sign out
         </button>
@@ -76,22 +76,22 @@ export default function SettingsPage() {
 
       <section className="mt-10">
         <h2 className="text-sm font-semibold tracking-tight">Models</h2>
-        <p className="mt-1 text-[11px] leading-relaxed text-zinc-500">
+        <p className="mt-1 text-[11px] leading-relaxed text-ink-muted">
           The configuration the published measurements were computed with.
         </p>
-        <dl className="mt-3 divide-y divide-zinc-100 rounded-xl border border-zinc-200 px-4 dark:divide-zinc-900 dark:border-zinc-800">
+        <dl className="mt-3 divide-y divide-line rounded-card border border-line px-4 ">
           <Row term="Ball detection" value="segformerpp_b2" />
           <Row term="Comparison detector" value="wasb" />
           <Row term="3D uplift" value="UpliftingTableTennis, zero shot" />
           <Row term="Pose" value="not chosen" />
         </dl>
 
-        <div className="mt-4 flex gap-2.5 rounded-xl border border-zinc-200 p-4 dark:border-zinc-800">
+        <div className="mt-4 flex gap-2.5 rounded-card border border-line p-4 ">
           <Info
-            className="mt-0.5 size-4 shrink-0 text-zinc-400"
+            className="mt-0.5 size-4 shrink-0 text-ink-faint"
             aria-hidden
           />
-          <p className="text-[11px] leading-relaxed text-zinc-500">
+          <p className="text-[11px] leading-relaxed text-ink-muted">
             These are not switchable from here. Every published rate names the
             frozen frame set it was computed over, and changing the detector
             underneath would leave those numbers describing a pipeline that no

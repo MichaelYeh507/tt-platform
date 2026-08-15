@@ -36,9 +36,9 @@ function TooltipBody({
   if (!active || !payload?.length) return null;
   const row = payload[0].payload;
   return (
-    <div className="rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+    <div className="rounded-control border border-line bg-surface-2 px-2.5 py-1.5 text-xs shadow-sm ">
       <div className="font-mono tabular-nums">{row.label}</div>
-      <div className="text-zinc-500">
+      <div className="text-ink-muted">
         {row.count} {itemLabel}
       </div>
     </div>
@@ -122,13 +122,13 @@ export function DistributionTable({
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-left text-sm">
-        <thead className="border-b border-zinc-200 text-xs uppercase tracking-wide text-zinc-500 dark:border-zinc-800">
+        <thead className="border-b border-line text-xs uppercase tracking-wide text-ink-muted ">
           <tr>
             <th className="py-2 font-medium">{header}</th>
             <th className="py-2 text-right font-medium">Count</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-zinc-100 dark:divide-zinc-900">
+        <tbody className="divide-y divide-line">
           {distribution.bins.map((bin) => (
             <tr key={bin.lo}>
               <td className="py-1.5 font-mono text-xs tabular-nums">

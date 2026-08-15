@@ -333,9 +333,16 @@ turning every RLS assertion vacuous.
 
 ## Tests
 
-**904 backend collected. 904 passed, 0 failed, 0 skipped** against the scratch
-project on 2026-08-14 after Phase 5, in 215 s, plus **30 frontend tests** under
-vitest, which did not exist before Phase 5. The backend was 212 at the Phase 1
+**928 backend collected. 928 passed, 0 failed, 0 skipped** against the scratch
+project on 2026-08-14 after the design pass, in 219 s, plus **91 frontend
+tests** under vitest. It was 904 and 30 at the Phase 5 close; the design pass
+added **24 backend** for the ball track route and **61 frontend** for the
+palette, the overlay arithmetic and the `Stat` guard.
+
+**Two concurrent pytest runs cannot both pass**, found 2026-08-14. The fixture
+truncates a shared scratch schema, so a second run mid flight produces a spray
+of `psycopg` errors that look like a regression and are not. Run the suite once
+and alone before believing a failure. The backend was 212 at the Phase 1
 close, **412 at the Phase 2a close on 2026-08-12**, 640 at the Phase 3 close,
 728 at the Phase 2b close and 840 at the Phase 4 close.
 
@@ -713,6 +720,106 @@ count, and this is the largest open question going into Phase 4.
 ---
 
 ## Decisions overruled, with their cost
+
+**The design pass ran on 2026-08-14, and the scope gap is closed.** What
+follows is what it changed, what it found, and what is still hand built.
+
+**The token layer exists and the zinc scale is gone.** `app/globals.css` now
+defines surface, line, ink, accent, caution and alarm roles under `@theme
+inline`, re-pointed by `.dark`, plus a three value radius scale and an elevation
+scale. Re-measured after the pass:
+
+| | before | after |
+|---|---|---|
+| `rounded-xl border border-zinc-200` hand written | 15 | **0** |
+| `border-zinc-200` | 36 | **0** |
+| any `zinc-` utility anywhere in `src` | many | **0** |
+| radius values in use | 6, no scale | **3 named**, plus `rounded-full` and two swatch end caps |
+| `components/ui/` | did not exist | 7 modules |
+
+**Eleven panels are still hand built** from token classNames rather than from
+`Card`, and five files import the primitives. That is the honest state: the
+colour layer landed everywhere and the component layer landed on the surfaces
+the brief prioritised. The rest is what the design tool is expected to land on.
+
+**Two contrast ratios already in the file were wrong, and a test found them on
+its first run.** `--viz-series-1` was annotated `3.64:1 on white` and is
+**4.42:1**; its dark counterpart was annotated `4.55:1` and is **5.47:1**. Both
+understated, so nothing had rendered less legibly than claimed, and neither
+colour moved. They are corrected in place with a note saying what they used to
+say. `frontend/src/lib/palette.test.ts` now reads `globals.css`, parses the hex
+values and recomputes every ratio written beside one, so a colour edited without
+its number fails there.
+
+**A modelling error in the new palette was caught the same way.** The first
+draft numbered a tinted fill as `surface-3`, which implied an elevation ordering
+the colour did not have: in the light theme it sat *darker* than the panel above
+it. The monotonicity assertion failed, the fill moved out to its own `fill` role
+with the elevation scale cut to three, and the test now pins both properties
+separately. The assertion was not relaxed to admit the palette.
+
+**The overlay spec section 9 asked for is built.** `GET
+/videos/{id}/ball-track` returns per frame ball positions and bounce marks over
+a window capped at 6,000 frames, and `BallOverlay` draws them on the footage
+driven by `requestVideoFrameCallback`, which reports the media time of the frame
+actually being presented rather than a clock of its own.
+
+**It found a defect that nothing in the suite could have seen.** `detections` is
+keyed by `job_id`, and video 01 carries **four** succeeded detect jobs each
+covering frames 1 to 299 plus one covering 7,852 to 29,999; video 10 carries
+three small ones and one large. A plain join returns four positions for one
+instant, differing only in the seventh decimal because they are re-runs of the
+same model over the same pixels, so the overlay would have rendered smoothly and
+been wrong about what it was drawing. The query uses `distinct on (frame_idx)`
+ordered by `started_at desc, id desc`, and a test builds two overlapping jobs and
+asserts one point per frame. Reverting the `distinct on` fails exactly that test.
+
+**A second vacuous pass was caught and fixed in the same file.** The first draft
+of its RLS helper called `switch_role` on the `conn` fixture, which is
+`autocommit=True`, so the `set local role` it issues lasts one implicit
+single statement transaction and is gone by the next query. The reads ran as
+`postgres`, which owns the tables and is exempt from their policies, and two RLS
+tests passed while asserting nothing. Reverting the fix fails both. The helper
+now goes through `as_user`, which opens a transaction.
+
+**A new measurement, and it corrected a caption before it shipped.** The overlay
+draws nothing on a frame with no detection, and the first caption written for it
+said the marker would "blink out during occlusions and fast exchanges". That is
+false. Measured over all 80,936 detection rows on 2026-08-14:
+
+| | |
+|---|---|
+| rows with a null `x_px` or `y_px` | **0** |
+| rows with `visible = false` | **0** |
+| frames inside a detect job's range with no position | **0** |
+| frames in a video's span with no detect job covering them | **7,552** on 01, **5,504** on 10, 0 on 03, 301 and 301@1200-1800 |
+
+**The detector emits a position on every frame it processes and never declines
+to answer.** So a gap in the overlay means no detect job covered that footage,
+not that the ball was lost, and a marker being present is not evidence the ball
+is there. The readout says so. This confirms rather than discovers: migration
+0005 already comments that `detections.visible` is uninformative, and this is
+the same fact reaching a surface a reader looks at.
+
+**The overlay returns counts and never a rate.** `n_frames_with_a_point` over
+`n_frames_requested` would read as `ball_detection_rate`, which asks whether an
+emitted position is *correct*, is gated at 500 labeled frames and has zero. The
+two travel side by side, undivided, and the caption names the distinction. A
+route test asserts no key in the payload ends in `_rate`, `_pct`, `_percent` or
+`_ratio`.
+
+**`Stat` carries hard rule 1 into the primitive layer.** It is the one primitive
+with a rule rather than only styling: a `value` containing a percent sign with no
+`of` prop naming its denominator throws in development rather than rendering.
+`ClaimCard` already made this impossible for measured claims, since
+`lib/claim.ts` has nowhere to put a bare number; `Stat` was the other door into
+the same building.
+
+**`Claim.tsx` and `lib/claim.ts` kept their logic.** Only classNames changed, and
+`components/charts/` was swept for classNames alone, verified by a diff showing
+zero non-className lines changed.
+
+---
 
 **Phase 5 is closed with one recorded scope gap and one review verdict,
 2026-08-14.**

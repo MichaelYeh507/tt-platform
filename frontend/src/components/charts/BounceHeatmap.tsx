@@ -117,7 +117,7 @@ export function BounceHeatmap({ heatmap }: { heatmap: Heatmap }) {
 
       <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-1.5">
-          <span className="text-[11px] text-zinc-500">0</span>
+          <span className="text-[11px] text-ink-muted">0</span>
           <div className="flex">
             {RAMP.map((c) => (
               <span
@@ -127,12 +127,12 @@ export function BounceHeatmap({ heatmap }: { heatmap: Heatmap }) {
               />
             ))}
           </div>
-          <span className="text-[11px] text-zinc-500">
+          <span className="text-[11px] text-ink-muted">
             {heatmap.max_cell} bounces
           </span>
         </div>
 
-        <p className="font-mono text-[11px] tabular-nums text-zinc-500">
+        <p className="font-mono text-[11px] tabular-nums text-ink-muted">
           {hovered
             ? `cell ${hovered.ix},${hovered.iy}: ${hovered.count}`
             : "near half left, far half right"}
@@ -150,7 +150,7 @@ export function BounceHeatmapTable({ heatmap }: { heatmap: Heatmap }) {
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-left text-sm">
-        <thead className="border-b border-zinc-200 text-xs uppercase tracking-wide text-zinc-500 dark:border-zinc-800">
+        <thead className="border-b border-line text-xs uppercase tracking-wide text-ink-muted ">
           <tr>
             <th className="py-2 font-medium">Across</th>
             {Array.from({ length: heatmap.grid_x }, (_, ix) => (
@@ -160,10 +160,10 @@ export function BounceHeatmapTable({ heatmap }: { heatmap: Heatmap }) {
             ))}
           </tr>
         </thead>
-        <tbody className="divide-y divide-zinc-100 dark:divide-zinc-900">
+        <tbody className="divide-y divide-line">
           {rows.map((row, iy) => (
             <tr key={iy}>
-              <td className="py-1.5 text-xs text-zinc-500">band {iy}</td>
+              <td className="py-1.5 text-xs text-ink-muted">band {iy}</td>
               {row.map((cell) => (
                 <td
                   key={cell.ix}

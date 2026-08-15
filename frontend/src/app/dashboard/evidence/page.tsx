@@ -17,6 +17,14 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { ClaimCard } from "@/components/Claim";
+import {
+  Card,
+  PageShell,
+  Rise,
+  SectionHeading,
+  Stagger,
+  Stat,
+} from "@/components/ui";
 import { SignIn } from "@/components/SignIn";
 import { ApiError, api } from "@/lib/api";
 import { useSession } from "@/lib/useSession";
@@ -39,12 +47,7 @@ function Section({
 }) {
   return (
     <section className="mt-12 first:mt-0">
-      <h2 className="text-sm font-semibold tracking-tight">{title}</h2>
-      {lead && (
-        <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-zinc-500 dark:text-zinc-400">
-          {lead}
-        </p>
-      )}
+      <SectionHeading title={title} note={lead} />
       <div className="mt-4">{children}</div>
     </section>
   );
@@ -58,9 +61,9 @@ function Section({
  */
 function ClaimTable({ claims }: { claims: Claim[] }) {
   return (
-    <div className="overflow-x-auto rounded-xl border border-zinc-200 dark:border-zinc-800">
+    <Card pad="none" className="overflow-x-auto">
       <table className="w-full min-w-[52rem] text-left text-sm">
-        <thead className="border-b border-zinc-200 bg-zinc-50 text-xs uppercase tracking-wide text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900/50">
+        <thead className="border-b border-line bg-fill text-xs uppercase tracking-wide text-ink-muted ">
           <tr>
             <th className="px-4 py-2.5 font-medium">Metric</th>
             <th className="px-4 py-2.5 font-medium">Stratum</th>
@@ -70,14 +73,14 @@ function ClaimTable({ claims }: { claims: Claim[] }) {
             <th className="px-4 py-2.5 font-medium">Method</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-zinc-100 dark:divide-zinc-900">
+        <tbody className="divide-y divide-line">
           {claims.map((claim, index) => (
             <tr
               key={`${claim.metric}-${claim.stratum ?? "pooled"}-${index}`}
-              className="hover:bg-zinc-50 dark:hover:bg-zinc-900/40"
+              className="hover:bg-fill "
             >
               <td className="px-4 py-2.5 font-mono text-xs">{claim.metric}</td>
-              <td className="px-4 py-2.5 text-xs text-zinc-500">
+              <td className="px-4 py-2.5 text-xs text-ink-muted">
                 {claim.stratum ?? "pooled"}
               </td>
 
@@ -86,13 +89,13 @@ function ClaimTable({ claims }: { claims: Claim[] }) {
                   <td className="px-4 py-2.5 text-right font-mono tabular-nums">
                     {formatPointEstimate(claim)}
                   </td>
-                  <td className="px-4 py-2.5 text-right font-mono text-xs tabular-nums text-zinc-500">
+                  <td className="px-4 py-2.5 text-right font-mono text-xs tabular-nums text-ink-muted">
                     {formatClaimN(claim)}
                   </td>
-                  <td className="px-4 py-2.5 font-mono text-xs tabular-nums text-zinc-500">
+                  <td className="px-4 py-2.5 font-mono text-xs tabular-nums text-ink-muted">
                     {formatInterval(claim)}
                   </td>
-                  <td className="px-4 py-2.5 text-xs text-zinc-500">
+                  <td className="px-4 py-2.5 text-xs text-ink-muted">
                     {intervalLabel(claim)}
                   </td>
                 </>
@@ -102,14 +105,14 @@ function ClaimTable({ claims }: { claims: Claim[] }) {
                 <>
                   {/* No value column, deliberately. A dash or a zero here would
                       read as a measurement of nothing. */}
-                  <td className="px-4 py-2.5 text-right text-xs text-zinc-400 dark:text-zinc-600">
+                  <td className="px-4 py-2.5 text-right text-xs text-ink-faint">
                     gated
                   </td>
-                  <td className="px-4 py-2.5 text-right font-mono text-xs tabular-nums text-zinc-500">
+                  <td className="px-4 py-2.5 text-right font-mono text-xs tabular-nums text-ink-muted">
                     {claim.have} / {claim.need}
                   </td>
                   <td
-                    className="px-4 py-2.5 text-xs text-zinc-400 dark:text-zinc-600"
+                    className="px-4 py-2.5 text-xs text-ink-faint"
                     colSpan={2}
                   >
                     needs {claim.need - claim.have} more
@@ -119,14 +122,14 @@ function ClaimTable({ claims }: { claims: Claim[] }) {
 
               {claim.kind === "no_interval" && (
                 <>
-                  <td className="px-4 py-2.5 text-right text-xs text-zinc-400 dark:text-zinc-600">
+                  <td className="px-4 py-2.5 text-right text-xs text-ink-faint">
                     no estimate
                   </td>
-                  <td className="px-4 py-2.5 text-right font-mono text-xs tabular-nums text-zinc-500">
+                  <td className="px-4 py-2.5 text-right font-mono text-xs tabular-nums text-ink-muted">
                     n = {claim.n}
                   </td>
                   <td
-                    className="px-4 py-2.5 text-xs text-zinc-400 dark:text-zinc-600"
+                    className="px-4 py-2.5 text-xs text-ink-faint"
                     colSpan={2}
                   >
                     {claim.rationale}
@@ -137,7 +140,7 @@ function ClaimTable({ claims }: { claims: Claim[] }) {
           ))}
         </tbody>
       </table>
-    </div>
+    </Card>
   );
 }
 
@@ -173,10 +176,10 @@ export default function EvidencePage() {
 
   if (!configured) {
     return (
-      <div className="mx-auto max-w-md px-6 py-24 text-sm text-zinc-500">
+      <PageShell className="max-w-md text-sm text-ink-muted">
         Supabase is not configured. Set NEXT_PUBLIC_SUPABASE_URL and
         NEXT_PUBLIC_SUPABASE_ANON_KEY in frontend/.env.local.
-      </div>
+      </PageShell>
     );
   }
 
@@ -201,21 +204,38 @@ export default function EvidencePage() {
 
   const gatedCount = headline.filter((c) => c.kind === "gated").length;
   const noIntervalCount = all.filter((c) => c.kind === "no_interval").length;
+  const measuredCount = all.filter((c) => c.kind === "measured").length;
+  const gatedRows = all.filter((c) => c.kind === "gated").length;
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight">Evidence</h1>
-        <p className="mt-2 max-w-2xl text-sm leading-relaxed text-zinc-500 dark:text-zinc-400">
-          Every number this system holds, with the denominator it was computed
-          over and the interval around it. A metric whose evidence has not
-          reached its seeded threshold is shown gated rather than estimated, and
-          the threshold was seeded before any result was seen.
-        </p>
-      </header>
+    <PageShell>
+      <SectionHeading
+        level="h1"
+        title="Evidence"
+        note="Every number this system holds, with the denominator it was computed over and the interval around it. A metric whose evidence has not reached its seeded threshold is shown gated rather than estimated, and the threshold was seeded before any result was seen."
+      />
+
+      {/* The shape of the page, as counts. A gated card is not a hole in this
+          table, it is one of the three things a row can be, and saying how many
+          of each there are is the argument the surface exists to make. */}
+      <Card
+        elevation="raised"
+        pad="lg"
+        className="mt-6 grid grid-cols-2 gap-6 sm:grid-cols-4"
+      >
+        <Stat label="Measured" value={measuredCount} emphasis="lead" />
+        <Stat label="Gated" value={gatedRows} emphasis="lead" />
+        <Stat label="No interval" value={noIntervalCount} emphasis="lead" />
+        <Stat
+          label="Rows in eval_runs"
+          value={all.length}
+          emphasis="lead"
+          hint="Every row visible to this account, pooled and per stratum."
+        />
+      </Card>
 
       {error && (
-        <p className="mt-6 rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:bg-rose-950/40 dark:text-rose-400">
+        <p className="mt-6 rounded-control bg-alarm-soft px-4 py-3 text-sm text-alarm ">
           {error}
         </p>
       )}
@@ -228,11 +248,13 @@ export default function EvidencePage() {
             : "Every pooled number this project holds."
         }
       >
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <Stagger className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {headline.map((claim) => (
-            <ClaimCard key={claim.metric} claim={claim} />
+            <Rise key={claim.metric}>
+              <ClaimCard claim={claim} />
+            </Rise>
           ))}
-        </div>
+        </Stagger>
       </Section>
 
       <Section
@@ -249,11 +271,11 @@ export default function EvidencePage() {
         {all.length > 0 ? (
           <ClaimTable claims={all} />
         ) : (
-          <p className="rounded-xl border border-dashed border-zinc-200 px-4 py-8 text-center text-sm text-zinc-500 dark:border-zinc-800">
+          <p className="rounded-card border border-dashed border-line px-4 py-8 text-center text-sm text-ink-muted ">
             No eval_runs rows are visible to this account.
           </p>
         )}
       </Section>
-    </div>
+    </PageShell>
   );
 }

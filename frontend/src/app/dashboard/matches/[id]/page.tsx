@@ -22,7 +22,15 @@ import dynamic from "next/dynamic";
 
 import { RallyTimeline } from "@/components/RallyTimeline";
 import { TrajectoryLegend } from "@/components/TrajectoryScene";
+import { VideoStage } from "@/components/VideoStage";
 import { SignIn } from "@/components/SignIn";
+import {
+  Badge,
+  Button,
+  Card,
+  PageShell,
+  SectionHeading,
+} from "@/components/ui";
 import {
   ApiError,
   api,
@@ -38,6 +46,7 @@ const TrajectoryScene = dynamic(
   () => import("@/components/TrajectoryScene").then((m) => m.TrajectoryScene),
   { ssr: false },
 );
+import { cn } from "@/lib/cn";
 import { useSession } from "@/lib/useSession";
 import {
   describe as describeBasis,
@@ -131,9 +140,9 @@ export default function MatchDetailPage(
 
   if (!configured) {
     return (
-      <div className="mx-auto max-w-md px-6 py-24 text-sm text-zinc-500">
+      <PageShell className="max-w-md text-sm text-ink-faint">
         Supabase is not configured.
-      </div>
+      </PageShell>
     );
   }
   if (!ready && !session) return <div className="px-6 py-24" />;
@@ -141,72 +150,59 @@ export default function MatchDetailPage(
 
   if (error) {
     return (
-      <div className="mx-auto max-w-3xl px-6 py-24">
-        <p className="rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:bg-rose-950/40 dark:text-rose-400">
+      <PageShell className="max-w-3xl">
+        <Card tone="alarm" className="text-sm text-alarm">
           {error}
-        </p>
-        <Link
-          href="/dashboard/matches"
-          className="mt-4 inline-block text-sm text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100"
-        >
-          Back to matches
-        </Link>
-      </div>
+        </Card>
+        <Button asChild variant="ghost" size="sm" className="mt-4">
+          <Link href="/dashboard/matches">Back to matches</Link>
+        </Button>
+      </PageShell>
     );
   }
 
   if (!detail) return <div className="px-6 py-24" />;
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6">
-      <Link
-        href="/dashboard/matches"
-        className="inline-flex items-center gap-1.5 text-sm text-zinc-500 transition-colors hover:text-zinc-900 dark:hover:text-zinc-100"
-      >
-        <ArrowLeft className="size-4" aria-hidden />
-        Matches
-      </Link>
-
-      <header className="mt-4 flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">
-            {detail.match.title}
-          </h1>
-          <p className="mt-1 text-sm text-zinc-500">
-            {detail.match.video_count} videos · {detail.match.rally_count}{" "}
-            rallies · {detail.match.bounce_count} bounces ·{" "}
-            {detail.match.trajectory_count} trajectories
-          </p>
-        </div>
-
-        <Link
-          href={`/dashboard/matches/${id}/analytics`}
-          className="rounded-lg border border-zinc-200 px-3 py-1.5 text-sm transition-colors hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-900"
-        >
-          Analytics
+    <PageShell wide>
+      <Button asChild variant="ghost" size="sm" className="-ml-2">
+        <Link href="/dashboard/matches">
+          <ArrowLeft className="size-4" aria-hidden />
+          Matches
         </Link>
-      </header>
+      </Button>
 
-      <div className="mt-8 grid gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-        <div>
-          <div className="overflow-hidden rounded-xl border border-zinc-200 bg-black dark:border-zinc-800">
-            {mediaUrl ? (
-              <video
-                ref={videoRef}
-                src={mediaUrl}
-                controls
-                className="aspect-video w-full"
-              />
-            ) : (
-              <div className="grid aspect-video w-full place-items-center text-sm text-zinc-500">
-                {selected
-                  ? "No media on disk for this source."
-                  : "Select a rally to load its footage."}
-              </div>
-            )}
-          </div>
+      <SectionHeading
+        level="h1"
+        className="mt-4"
+        title={detail.match.title}
+        actions={
+          <Button asChild variant="secondary" size="md">
+            <Link href={`/dashboard/matches/${id}/analytics`}>Analytics</Link>
+          </Button>
+        }
+      />
+      {/* Counts, not rates. Nothing here is divided by anything. */}
+      <div className="mt-3 flex flex-wrap gap-1.5">
+        <Badge tone="neutral">{detail.match.video_count} videos</Badge>
+        <Badge tone="neutral">{detail.match.rally_count} rallies</Badge>
+        <Badge tone="neutral">{detail.match.bounce_count} bounces</Badge>
+        <Badge tone="neutral">
+          {detail.match.trajectory_count} trajectories
+        </Badge>
+      </div>
 
-          <div className="mt-6 space-y-6">
+      <div className="mt-8 grid gap-8 lg:grid-cols-[minmax(0,2.4fr)_minmax(0,1fr)]">
+        <div className="min-w-0">
+          <VideoStage
+            mediaUrl={mediaUrl}
+            videoId={selectedVideoId}
+            fps={selected?.fps ?? 50}
+            selected={selected}
+            videoRef={videoRef}
+          />
+
+          <div className="mt-8 space-y-6">
             {detail.videos.map((video) => (
               <RallyTimeline
                 key={video.id}
@@ -219,16 +215,10 @@ export default function MatchDetailPage(
           </div>
 
           <section className="mt-10">
-            <h2 className="text-sm font-semibold tracking-tight">
-              Reconstructed paths
-            </h2>
-            <p className="mt-1 max-w-2xl text-[11px] leading-relaxed text-zinc-500">
-              The 3D reconstruction, drawn over the table it was computed
-              against, with nothing clipped away. Segments below the floor are
-              drawn in the second colour rather than hidden: they are a measured
-              property of the method, and a viewer that removed them would show
-              clean arcs and claim more than the pipeline supports.
-            </p>
+            <SectionHeading
+              title="Reconstructed paths"
+              note="The 3D reconstruction, drawn over the table it was computed against, with nothing clipped away. Segments below the floor are drawn in the second colour rather than hidden: they are a measured property of the method, and a viewer that removed them would show clean arcs and claim more than the pipeline supports."
+            />
 
             {trajectories ? (
               <>
@@ -242,56 +232,60 @@ export default function MatchDetailPage(
                 <TrajectoryLegend set={trajectories} />
               </>
             ) : (
-              <p className="mt-4 rounded-xl border border-dashed border-zinc-200 px-4 py-8 text-center text-xs text-zinc-500 dark:border-zinc-800">
-                Loading paths.
-              </p>
+              <Card tone="pending" pad="lg" className="mt-4 items-center">
+                <span className="text-xs text-ink-faint">Loading paths.</span>
+              </Card>
             )}
           </section>
         </div>
 
-        <aside>
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold tracking-tight">Rallies</h2>
-            <button
-              type="button"
-              onClick={() =>
-                setBasis(basis === "segmented" ? "rules_correct" : "segmented")
-              }
-              className="rounded-lg border border-zinc-200 px-2 py-1 text-[11px] text-zinc-500 transition-colors hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-900"
-            >
-              {basis === "segmented" ? "As segmented" : "Rules correct"}
-            </button>
-          </div>
-          {/* The basis is always stated. A duration that silently switches
-              definition is the thing this label exists to prevent. */}
-          <p className="mt-1 text-[11px] leading-relaxed text-zinc-500">
-            {describeBasis(basis)}
-          </p>
+        <aside className="min-w-0">
+          <SectionHeading
+            title="Rallies"
+            /* The basis is always stated. A duration that silently switches
+               definition is the thing this label exists to prevent. */
+            note={describeBasis(basis)}
+            actions={
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                onClick={() =>
+                  setBasis(basis === "segmented" ? "rules_correct" : "segmented")
+                }
+              >
+                {basis === "segmented" ? "As segmented" : "Rules correct"}
+              </Button>
+            }
+          />
 
-          <ul className="mt-3 max-h-[32rem] divide-y divide-zinc-100 overflow-y-auto rounded-xl border border-zinc-200 dark:divide-zinc-900 dark:border-zinc-800">
-            {detail.rallies.map((rally) => (
-              <li key={rally.id}>
-                <button
-                  type="button"
-                  onClick={() => setSelected(rally)}
-                  className={`flex w-full items-baseline justify-between gap-3 px-3 py-2 text-left text-sm transition-colors ${
-                    selected?.id === rally.id
-                      ? "bg-zinc-100 dark:bg-zinc-900"
-                      : "hover:bg-zinc-50 dark:hover:bg-zinc-900/50"
-                  }`}
-                >
-                  <span className="font-mono text-xs text-zinc-500">
-                    {rally.source_ref} · {rally.start_frame}
-                  </span>
-                  <span className="font-mono text-xs tabular-nums">
-                    {formatDuration(rallyDuration(rally.duration_s, basis))}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
+          <Card pad="none" className="mt-3 overflow-hidden">
+            <ul className="max-h-[36rem] divide-y divide-line overflow-y-auto">
+              {detail.rallies.map((rally) => (
+                <li key={rally.id}>
+                  <button
+                    type="button"
+                    onClick={() => setSelected(rally)}
+                    className={cn(
+                      "flex w-full items-baseline justify-between gap-3 px-3 py-2 text-left text-sm transition-colors",
+                      selected?.id === rally.id
+                        ? "bg-accent-soft text-accent"
+                        : "hover:bg-fill",
+                    )}
+                  >
+                    <span className="font-mono text-xs text-ink-faint">
+                      {rally.source_ref} · {rally.start_frame}
+                    </span>
+                    <span className="font-mono text-xs tabular-nums text-ink">
+                      {formatDuration(rallyDuration(rally.duration_s, basis))}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </Card>
         </aside>
       </div>
-    </div>
+    </PageShell>
   );
 }

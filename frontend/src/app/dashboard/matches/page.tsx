@@ -31,9 +31,9 @@ function Stat({
 }) {
   return (
     <div className="flex items-center gap-1.5">
-      <Icon className="size-3.5 text-zinc-400" aria-hidden />
+      <Icon className="size-3.5 text-ink-faint" aria-hidden />
       <span className="font-mono text-sm tabular-nums">{value}</span>
-      <span className="text-xs text-zinc-500">{label}</span>
+      <span className="text-xs text-ink-muted">{label}</span>
     </div>
   );
 }
@@ -42,13 +42,13 @@ function MatchCard({ match }: { match: Match }) {
   return (
     <Link
       href={`/dashboard/matches/${match.id}`}
-      className="group flex flex-col gap-4 rounded-xl border border-zinc-200 bg-white p-5 transition-colors hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-950 dark:hover:border-zinc-700"
+      className="group flex flex-col gap-4 rounded-card border border-line bg-surface-1 p-5 transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:border-line-strong hover:shadow-e2"
     >
       <div>
         <h2 className="font-medium tracking-tight">{match.title}</h2>
         {/* event_name and played_on are null across the corpus. TTHQ publishes
             video ids, not fixtures, so nothing stands in for them. */}
-        <p className="mt-1 text-xs text-zinc-500">
+        <p className="mt-1 text-xs text-ink-muted">
           {match.event_name ?? "no event recorded"}
           {match.played_on ? ` · ${match.played_on}` : ""}
         </p>
@@ -90,7 +90,7 @@ export default function MatchesPage() {
 
   if (!configured) {
     return (
-      <div className="mx-auto max-w-md px-6 py-24 text-sm text-zinc-500">
+      <div className="mx-auto max-w-md px-6 py-24 text-sm text-ink-muted">
         Supabase is not configured. Set NEXT_PUBLIC_SUPABASE_URL and
         NEXT_PUBLIC_SUPABASE_ANON_KEY in frontend/.env.local.
       </div>
@@ -112,7 +112,7 @@ export default function MatchesPage() {
     <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6">
       <header>
         <h1 className="text-2xl font-semibold tracking-tight">Matches</h1>
-        <p className="mt-2 max-w-2xl text-sm leading-relaxed text-zinc-500 dark:text-zinc-400">
+        <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink-muted">
           One card per broadcast. A source and the range cuts taken from it are
           the same match, grouped by the manifest key that recorded where the
           footage came from.
@@ -120,7 +120,7 @@ export default function MatchesPage() {
       </header>
 
       {error && (
-        <p className="mt-6 rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:bg-rose-950/40 dark:text-rose-400">
+        <p className="mt-6 rounded-control bg-alarm-soft px-4 py-3 text-sm text-alarm ">
           {error}
         </p>
       )}
@@ -132,7 +132,7 @@ export default function MatchesPage() {
       </div>
 
       {!error && matches.length === 0 && (
-        <p className="mt-8 rounded-xl border border-dashed border-zinc-200 px-4 py-10 text-center text-sm text-zinc-500 dark:border-zinc-800">
+        <p className="mt-8 rounded-card border border-dashed border-line px-4 py-10 text-center text-sm text-ink-muted ">
           No matches are visible to this account. If the corpus is fetched, run
           <code className="mx-1 font-mono text-xs">
             python scripts/link_matches.py

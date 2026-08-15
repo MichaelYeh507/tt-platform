@@ -152,8 +152,23 @@ backend/tests/               pytest
 frontend/src/app/dashboard/  all ten routes per spec §9
 frontend/src/components/     Claim.tsx is the one that renders a measurement
 frontend/src/components/charts/  ChartFrame takes `n` as a required prop
+frontend/src/components/ui/  the primitive layer: Card, Button, Badge, Stat
 frontend/src/lib/claim.ts    the measured | gated | no_interval union
+frontend/src/lib/overlay.ts  the ball overlay arithmetic, with no canvas in it
 ```
+
+**`components/ui/` is the primitive layer and everything visual is built from
+it.** Added 2026-08-14, because it did not exist and one hand written panel
+string had been copied fifteen times and the fifteen copies had drifted. Colour
+is addressed by role, never by a Tailwind shade: `bg-surface-1` because it is a
+panel, and the two themes swap in one place in `app/globals.css`. Adding a
+variant there is right; hand writing a panel at a call site is how the fifteen
+copies started.
+
+**`Stat` refuses a rate with no denominator**, throwing in development rather
+than rendering it. It is hard rule 1 at the component layer: `ClaimCard` already
+made a bare number unrepresentable for measured claims, and `Stat` was the other
+door into the same building.
 
 **`components/Claim.tsx` is the only component that renders a measured number**,
 and `lib/claim.ts` is hard rule 1 expressed so the compiler checks it. A card
@@ -250,8 +265,9 @@ Write tests alongside the code that produces numbers, not afterward.
 10. Stroke classifier including the facing-away left/right swap
 11. Routes, auth, RLS
 
-The original target was 60 to 80. **904 backend and 30 frontend as of 2026-08-14**,
-840 at the Phase 4 close and 412 at the Phase 2a close, and the target is
+The original target was 60 to 80. **928 backend and 91 frontend as of 2026-08-14**
+after the design pass, 904 and 30 at the Phase 5 close, 840 at the Phase 4 close
+and 412 at the Phase 2a close, and the target is
 retired rather than restated: it was a floor for "enough tests exist", and items
 3, 6, 8 and 9 turned out to need many small cases each rather than one. Do not
 read the count as progress. `pytest -q` output goes in the README at Phase 6.

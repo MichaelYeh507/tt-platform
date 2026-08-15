@@ -84,7 +84,7 @@ const DEFAULT_PROTOCOL = [
   "the annotated footage, replays are 7.6 percent of frames against 7.5 percent",
   "for rallies, so this is expected to be the largest single cause of false",
   "positives and the segmenter has no shot change signal to tell them apart.",
-].join(" ");
+].join("");
 
 export default function LabelPage() {
   const [session, setSession] = useState<Session | null>(null);

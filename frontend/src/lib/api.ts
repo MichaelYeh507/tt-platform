@@ -188,6 +188,58 @@ export interface TrajectorySet {
   n_trajectories_with_sub_floor: number;
 }
 
+/** Where the detector put the ball on one frame, in source pixels. */
+export interface BallPoint {
+  frame_idx: number;
+  x_px: number;
+  y_px: number;
+}
+
+/**
+ * A bounce, and the pixel to draw it at when one is knowable.
+ *
+ * `x_px` is null when the bounce frame carries no detection. The bounce is
+ * found in 3D and lives in table metres; the image position comes from an
+ * observation of the ball, so with no observation there is no position. The
+ * mark still arrives, because a bounce that cannot be placed is not the same
+ * thing as a bounce that did not happen.
+ */
+export interface BounceMark {
+  frame_idx: number;
+  x_m: number | null;
+  y_m: number | null;
+  side: string | null;
+  x_px: number | null;
+  y_px: number | null;
+}
+
+/**
+ * One window of per frame ball positions, for the overlay on the footage.
+ *
+ * **`n_frames_with_a_point` and `n_frames_requested` must not be divided.**
+ * Their ratio is how much of the window the detector emitted a position for,
+ * and it reads as `ball_detection_rate`, which is a different question: whether
+ * an emitted position is correct. That one needs 500 labeled frames, has zero,
+ * and is gated. The UI shows the two counts side by side and says which is
+ * which.
+ */
+export interface BallTrack {
+  video_id: string;
+  source_ref: string;
+  fps: number | null;
+  width: number | null;
+  height: number | null;
+  from_frame: number;
+  to_frame: number;
+  points: BallPoint[];
+  bounces: BounceMark[];
+  n_frames_requested: number;
+  n_frames_with_a_point: number;
+  n_bounces_without_a_pixel: number;
+  /** How many detect runs the window drew from. More than one is provenance. */
+  n_jobs: number;
+}
+
 /** A shape with the count it was taken over. There is no variant without n. */
 export interface Distribution {
   n: number;
@@ -371,6 +423,18 @@ export const api = {
 
   getTrajectories: (id: string, limit = 60) =>
     request<TrajectorySet>(`/matches/${id}/trajectories?limit=${limit}`),
+
+  /**
+   * Per frame ball positions over one window of a video, for the overlay.
+   *
+   * Fetched in aligned chunks rather than whole: video 01 alone carries 22,148
+   * detections, and a single response holding all of them would be a megabyte
+   * of JSON to draw two hundred frames from.
+   */
+  ballTrack: (videoId: string, fromFrame: number, toFrame: number) =>
+    request<BallTrack>(
+      `/videos/${videoId}/ball-track?from_frame=${fromFrame}&to_frame=${toFrame}`,
+    ),
 
   listJobs: (status?: string) =>
     request<JobsView>(
