@@ -58,7 +58,30 @@ notebook, and the labeling tool is a product surface.
    against, it does not ship. Specifically banned: shot quality scores,
    technique efficiency, player similarity, any composite index. These are model
    inference rendered as measurement and they are the exact failure this project
-   exists to avoid.
+   exists to avoid. **The banned list stays absolute and is not open to the
+   exception below.**
+
+   **One recorded exception, granted by the project owner 2026-08-14:
+   `in_flight_speed` on the match analytics surface.** A median inter-frame speed
+   per trajectory, with no ground truth, no seeded gate, and nothing checking it.
+   It ships under three conditions, all of which are the reason it is an
+   exception rather than a hole:
+
+   - **It is not named for what a reader would assume.** The median across an arc
+     is weighted toward its slow phases, so it is not peak stroke speed and is
+     not called ball speed.
+   - **The API declares it**, `unvalidated: ["in_flight_speed"]`, so the
+     disclosure travels with the data rather than in a caption.
+   - **It renders in a third visual state**, distinct from measured and from
+     gated, because a gated card promises that labels would close the gap and
+     counts how many. Speed cannot be labeled by eye, so that promise would be
+     false.
+
+   A second exception needs the same three conditions, the same owner decision,
+   and the same entry in `PROJECT-STATE.md`. **Note what a second one costs**:
+   the differentiator is "every number carries a denominator", and at two
+   exceptions that becomes "most of them do". Raise that cost before granting
+   one, not afterward.
 
 3. **`claim_gates` thresholds are seeded before results are seen.** Never adjust
    a threshold after looking at a number. If a threshold seems wrong, say so and

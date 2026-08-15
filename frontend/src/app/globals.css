@@ -31,3 +31,51 @@ body {
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
+
+/* ---------------------------------------------------------------------------
+   Chart tokens.
+
+   One sequential blue ramp, light to dark, used for every magnitude encoding on
+   the analytics surface. Verified monotonic in relative luminance rather than
+   assumed: 0.743, 0.537, 0.369, 0.239, 0.145, 0.080, 0.038.
+
+   Dark mode is stepped for the dark surface rather than flipped: on white the
+   lightest step means near zero and recedes toward the surface, so on near black
+   the ramp runs the other way and the darkest step is the one that recedes.
+   Charts address these by role, never by hex, so the swap happens here only.
+   --------------------------------------------------------------------------- */
+:root {
+  --viz-seq-1: #cde2fb;
+  --viz-seq-2: #9ec5f4;
+  --viz-seq-3: #6da7ec;
+  --viz-seq-4: #3987e5;
+  --viz-seq-5: #256abf;
+  --viz-seq-6: #184f95;
+  --viz-seq-7: #0d366b;
+
+  /* The one-series fill. 3.64:1 on white. */
+  --viz-series-1: #2a78d6;
+  /* An empty cell is the surface plus a hairline, never a pale step of the
+     ramp: a measured zero and an unmeasured cell must not look alike. */
+  --viz-empty: #f4f4f5;
+  --viz-grid: #e4e4e7;
+  --viz-axis: #a1a1aa;
+  --viz-ink-muted: #71717a;
+}
+
+.dark {
+  --viz-seq-1: #0d366b;
+  --viz-seq-2: #184f95;
+  --viz-seq-3: #256abf;
+  --viz-seq-4: #2a78d6;
+  --viz-seq-5: #3987e5;
+  --viz-seq-6: #6da7ec;
+  --viz-seq-7: #9ec5f4;
+
+  /* 4.55:1 on zinc-950. */
+  --viz-series-1: #3987e5;
+  --viz-empty: #18181b;
+  --viz-grid: #27272a;
+  --viz-axis: #52525b;
+  --viz-ink-muted: #a1a1aa;
+}

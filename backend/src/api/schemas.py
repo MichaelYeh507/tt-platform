@@ -29,6 +29,11 @@ LabelTarget = Literal["rally_boundary", "bounce", "stroke_side", "ball_position"
 # contributes two. 200 boundaries is therefore about 100 rallies.
 BoundaryKind = Literal["start", "end"]
 
+# Response models are validated from the service dataclasses rather than from
+# dicts, so `from_attributes` is what lets `model_validate` read them. It also
+# reads properties, which is how `Rally.duration_s` reaches the wire.
+_FROM_DATACLASS = ConfigDict(from_attributes=True)
+
 
 class LabelSetCreate(BaseModel):
     name: str = Field(min_length=1, max_length=200)
@@ -190,6 +195,8 @@ class MeasuredClaimOut(BaseModel):
     so that neither side can grow a third.
     """
 
+    model_config = _FROM_DATACLASS
+
     kind: Literal["measured"] = "measured"
     metric: str
     # Null is pooled. Any other value names a source or a boundary kind.
@@ -222,6 +229,8 @@ class GatedClaimOut(BaseModel):
     threshold is where it is.
     """
 
+    model_config = _FROM_DATACLASS
+
     kind: Literal["gated"] = "gated"
     # Always true. Redundant with `kind` and kept because spec section 9 and
     # CLAUDE.md both name the shape `{gated: true, have: n, need: m}`, and a
@@ -232,12 +241,6 @@ class GatedClaimOut(BaseModel):
     have: int
     need: int
     rationale: str
-
-
-# The match models are validated from the service dataclasses rather than from
-# dicts, so `from_attributes` is what lets `model_validate` read them. It also
-# reads `Rally.duration_s`, which is a property rather than a field.
-_FROM_DATACLASS = ConfigDict(from_attributes=True)
 
 
 class MatchOut(BaseModel):
@@ -309,6 +312,130 @@ class MatchDetailOut(BaseModel):
     rallies: list[RallyOut]
 
 
+class BinOut(BaseModel):
+    model_config = _FROM_DATACLASS
+    lo: float
+    hi: float
+    count: int
+
+
+class DistributionOut(BaseModel):
+    """A shape with the count it was taken over.
+
+    `n` is not optional and there is no variant of this without it. Migration
+    0003: "a percentile without the count it was taken over is a number without
+    a denominator, and this project does not ship those".
+    """
+
+    model_config = _FROM_DATACLASS
+    n: int
+    bins: list[BinOut]
+    p50: Optional[float]
+    p95: Optional[float]
+    minimum: Optional[float]
+    maximum: Optional[float]
+    unit: str
+
+
+class HeatCellOut(BaseModel):
+    model_config = _FROM_DATACLASS
+    ix: int
+    iy: int
+    count: int
+
+
+class HeatmapOut(BaseModel):
+    model_config = _FROM_DATACLASS
+    grid_x: int
+    grid_y: int
+    table_length_m: float
+    table_width_m: float
+    cells: list[HeatCellOut]
+    n: int
+    # Excluded rather than clamped, and counted rather than dropped silently.
+    n_excluded_off_table: int
+    n_missing_coordinates: int
+    max_cell: int
+
+
+class StrokeSplitOut(BaseModel):
+    model_config = _FROM_DATACLASS
+    n: int
+    by_side: dict[str, int]
+
+
+class MatchAnalyticsOut(BaseModel):
+    """Distributions, each with its n, and the claims that qualify them.
+
+    `claims` is what makes this surface honest rather than merely populated. A
+    rally length histogram drawn from a segmenter with 0.465 recall is not the
+    same object as one drawn from human marks, and the heatmap inherits a bounce
+    accuracy that has no labels behind it at all. Both travel with the shapes
+    they qualify, in the same payload, so a caller cannot render one without the
+    other being available.
+    """
+
+    match_id: str
+    rally_length: DistributionOut
+    bounce_placement: HeatmapOut
+    # Median inter-frame speed per trajectory. **The one distribution here with
+    # no ground truth behind it**, shipped by a recorded decision of 2026-08-14
+    # rather than because it passed anything. It is deliberately not named
+    # `ball_speed`: the median across an arc is dominated by its slow phases and
+    # is not how hard the ball was hit. See `analytics.in_flight_speed_distribution`.
+    in_flight_speed: DistributionOut
+    stroke_split: StrokeSplitOut
+    claims: list["ClaimOut"]
+    # Metrics on this payload that nothing validates. Carried in the response so
+    # the frontend cannot render the shape without also having the disclosure,
+    # the same way `claims` travels with the shapes it qualifies.
+    unvalidated: list[str]
+
+
+class TrajectoryPointOut(BaseModel):
+    model_config = _FROM_DATACLASS
+    t: float
+    x: float
+    y: float
+    z: float
+    frame: Optional[int]
+
+
+class TrajectoryOut(BaseModel):
+    model_config = _FROM_DATACLASS
+    id: str
+    rally_id: str
+    source_ref: str
+    start_frame: int
+    points: list[TrajectoryPointOut]
+    # Points beneath the floor. Not clipped away, and counted per path so a
+    # viewer can say which arcs are the impossible ones.
+    n_below_floor: int
+    n_points: int
+
+
+class TrajectorySetOut(BaseModel):
+    """Reconstructed paths and how many of their points cannot be real.
+
+    Measured 2026-08-14: 22.6 percent of all reconstructed points sit below
+    z = 0, under the floor, and 215 of 242 paths contain at least one. This is
+    not an accuracy figure and needs no ground truth; it is a count of physical
+    impossibilities. It travels in the payload because a viewer that showed the
+    arcs without it would look like a working 3D feature.
+    """
+
+    model_config = _FROM_DATACLASS
+    trajectories: list[TrajectoryOut]
+    table_length_m: float
+    table_width_m: float
+    table_height_m: float
+    n_points: int
+    n_below_floor: int
+    n_below_table: int
+    n_outside_footprint: int
+    n_trajectories_with_sub_floor: int
+
+
 class NoIntervalClaimOut(BaseModel):
     """A row too small for an interval to exist, carrying n and no estimate.
 
@@ -321,6 +448,8 @@ class NoIntervalClaimOut(BaseModel):
     rule 3 does not apply: no rank bounds a median at 95 percent below n = 6,
     and that was true before Phase 4 ran.
     """
+
+    model_config = _FROM_DATACLASS
 
     kind: Literal["no_interval"] = "no_interval"
     metric: str
@@ -339,3 +468,28 @@ class NoIntervalClaimOut(BaseModel):
 # Before it existed, a row with null bounds failed response validation and the
 # route answered 500, which published nothing but explained nothing either.
 ClaimOut = MeasuredClaimOut | GatedClaimOut | NoIntervalClaimOut
+
+_CLAIM_MODELS = {
+    "measured": MeasuredClaimOut,
+    "gated": GatedClaimOut,
+    "no_interval": NoIntervalClaimOut,
+}
+
+
+def claim_out(claim) -> ClaimOut:
+    """Convert a service `Claim` dataclass to its wire model.
+
+    A route returning claims inside a larger payload has to do this explicitly:
+    Pydantic will not pick a union member for an arbitrary object, and the
+    failure is a 500 at serialisation rather than anything visible earlier. The
+    routes that return a bare `list[ClaimOut]` do not need it, which is exactly
+    why the omission is easy to make.
+
+    Raises on an unknown kind rather than skipping it. A claim that cannot be
+    rendered must not vanish from a page whose purpose is that nothing is
+    hidden.
+    """
+    model = _CLAIM_MODELS.get(claim.kind)
+    if model is None:
+        raise ValueError(f"no wire model for claim kind {claim.kind!r}")
+    return model.model_validate(claim)

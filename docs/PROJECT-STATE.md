@@ -707,6 +707,75 @@ count, and this is the largest open question going into Phase 4.
 
 ## Decisions overruled, with their cost
 
+**Uplift's reconstruction puts 22.6 percent of its points below the floor,
+measured 2026-08-14.** Over all 242 trajectories and 27,623 reconstructed
+points, **6,241 have z below zero**, which is beneath the surface the players are
+standing on, and **215 of 242 trajectories contain at least one such point**.
+86.1 percent of points sit below the table plane at z = 0.76 and 56.7 percent lie
+outside the table footprint in x and y. By source, the sub floor rate runs 14.5
+percent on 03 to 27.1 percent on 10, so it is a property of the method rather
+than of one clip.
+
+This was found while building the Phase 5 trajectory viewer, by asking what the
+coordinate ranges were before drawing them, and it is the first quantity attached
+to what the handoff called the largest open question with no measurement against
+it. **It is not the same measurement as the 5 to 72 cm contact error** and does
+not replace it: that one compares heights against annotated contacts, this one
+counts physical impossibilities and needs no ground truth at all, which is why it
+was available for free. A point below the floor is wrong without anything to
+compare it to.
+
+The trajectory viewer renders these rather than clipping them, and states the
+rate. Clipping to the plausible region would make the surface look correct and
+would be the exact substitution of appearance for measurement this project exists
+to avoid.
+
+**An unvalidated metric ships, decided 2026-08-14 by the project owner, against
+hard rule 2.** `/dashboard/matches/[id]/analytics` carries a median in flight
+speed distribution. It has **no ground truth, no seeded gate, and nothing checks
+it**. Hard rule 2 says a value with no ground truth to check it against does not
+ship, so this is an override rather than an exception, and the reasoning offered
+with it is that the surface carries real measurements elsewhere and a reader can
+tell the two apart when the card says which it is.
+
+**The cost, stated plainly: this is the first number in the project that no
+denominator defends.** The argument that other metrics are validated is an
+argument about the page, not about this quantity; it is recorded here as the
+reasoning given rather than endorsed as a general principle. If a second one
+follows, the differentiator is gone, because "every number carries a
+denominator" becomes "most of them do".
+
+**What was measured before deciding.** Raw inter-frame speed over the 242
+trajectories is unusable: 27,381 samples, **8.8 percent above 40 m/s, 791 above
+100 m/s, worst 302.94 m/s**, against a fastest recorded smash near 33. Position
+noise amplifies under differentiation while a constant depth bias would cancel,
+and the measurement says amplification wins. Taking one median per trajectory
+suppresses that: 242 values from 0.8 to 20.31, median 5.63. A contact anchored
+alternative was tried, speed between consecutive bounces where both endpoints sit
+where the reconstruction is accurate, and rejected: 56 samples from 33 rallies
+with a median of 1.77 m/s, too few and too slow to be the ball crossing a table.
+
+**Three mitigations, all of which are load bearing.** It is **not called ball
+speed**: the median across an arc is weighted toward its slow phases near the
+apex and the contacts, so it is not peak stroke speed and the name would be the
+misleading part. The API returns `unvalidated: ["in_flight_speed"]` so the
+disclosure travels with the data rather than living in a caption somebody can
+delete. And the card renders in a **third visual state**, amber and dashed,
+distinct from both measured and gated, because a gated card promises that labels
+would fix it and counts how many, which is false here: speed cannot be labeled by
+eye and validating it needs an external reference such as radar against self
+filmed footage.
+
+**What this confirms rather than discovers.** Phase 2a already recorded, above,
+that "a ball speed averaged over an arc or an apex height is asked where the
+reconstruction is weakest, and no such number should be reported without its own
+measurement". That finding stands and this ships in spite of it. The consistency
+check that exists is weak and is not validation: the 5.63 median agrees with a
+2D path speed of 5.12 measured on video 10 for an unrelated purpose, and that
+same passage records 5.12 failing the one test it was put to, separating live
+play from replay at 5.12 against 4.14 with distributions that overlap almost
+completely.
+
 **A third claim shape exists, decided 2026-08-14, and it publishes less rather
 than more.** The evidence surface returns `measured`, `gated`, or `no_interval`.
 The third was added because `rally_boundary_median_offset_frames` has **four

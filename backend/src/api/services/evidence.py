@@ -245,6 +245,28 @@ def claim_for_row(cur: psycopg.Cursor, row, gates: dict[str, Gate]) -> Claim:
     return measured
 
 
+def pooled_claim_for(cur: psycopg.Cursor, metric: str,
+                     gates: Optional[dict[str, Gate]] = None) -> Optional[Claim]:
+    """The pooled claim for one metric, gated, or None if it has neither.
+
+    "Neither" means no `eval_runs` row and no seeded gate, which is a metric
+    this project has not promised anything about. A metric with a gate and no
+    row comes back gated, which is the state of three of the five.
+    """
+    gates = load_gates(cur) if gates is None else gates
+    cur.execute(
+        f"select {_EVAL_COLUMNS} from eval_runs "
+        "where metric = %s and stratum is null order by run_at desc limit 1",
+        (metric,),
+    )
+    row = cur.fetchone()
+    if row is not None:
+        return claim_for_row(cur, row, gates)
+    if metric in gates:
+        return gated_for(cur, gates[metric])
+    return None
+
+
 def pooled_claims(cur: psycopg.Cursor) -> list[Claim]:
     """Every pooled number this project has, plus every gate with none.
 

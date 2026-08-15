@@ -18,9 +18,26 @@ import { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 
+import dynamic from "next/dynamic";
+
 import { RallyTimeline } from "@/components/RallyTimeline";
+import { TrajectoryLegend } from "@/components/TrajectoryScene";
 import { SignIn } from "@/components/SignIn";
-import { ApiError, api, type MatchDetail, type Rally } from "@/lib/api";
+import {
+  ApiError,
+  api,
+  type MatchDetail,
+  type Rally,
+  type TrajectorySet,
+} from "@/lib/api";
+
+// three.js and its loaders are large and only this section needs them, so they
+// stay out of the initial bundle. ssr false because a WebGL canvas has nothing
+// to render on the server.
+const TrajectoryScene = dynamic(
+  () => import("@/components/TrajectoryScene").then((m) => m.TrajectoryScene),
+  { ssr: false },
+);
 import { useSession } from "@/lib/useSession";
 import {
   describe as describeBasis,
@@ -40,12 +57,19 @@ export default function MatchDetailPage(
   const [selected, setSelected] = useState<Rally | null>(null);
   const [mediaUrl, setMediaUrl] = useState<string | null>(null);
   const [basis, setBasis] = useState<DurationBasis>("segmented");
+  const [trajectories, setTrajectories] = useState<TrajectorySet | null>(null);
+  const [selectedPath, setSelectedPath] = useState<string | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
   const load = useCallback(async () => {
     if (!session) return;
     try {
-      setDetail(await api.getMatch(id));
+      const [loaded, paths] = await Promise.all([
+        api.getMatch(id),
+        api.getTrajectories(id),
+      ]);
+      setDetail(loaded);
+      setTrajectories(paths);
       setError(null);
     } catch (caught) {
       setError(
@@ -193,6 +217,36 @@ export default function MatchDetailPage(
               />
             ))}
           </div>
+
+          <section className="mt-10">
+            <h2 className="text-sm font-semibold tracking-tight">
+              Reconstructed paths
+            </h2>
+            <p className="mt-1 max-w-2xl text-[11px] leading-relaxed text-zinc-500">
+              The 3D reconstruction, drawn over the table it was computed
+              against, with nothing clipped away. Segments below the floor are
+              drawn in the second colour rather than hidden: they are a measured
+              property of the method, and a viewer that removed them would show
+              clean arcs and claim more than the pipeline supports.
+            </p>
+
+            {trajectories ? (
+              <>
+                <div className="mt-4">
+                  <TrajectoryScene
+                    set={trajectories}
+                    selected={selectedPath}
+                    onSelect={setSelectedPath}
+                  />
+                </div>
+                <TrajectoryLegend set={trajectories} />
+              </>
+            ) : (
+              <p className="mt-4 rounded-xl border border-dashed border-zinc-200 px-4 py-8 text-center text-xs text-zinc-500 dark:border-zinc-800">
+                Loading paths.
+              </p>
+            )}
+          </section>
         </div>
 
         <aside>

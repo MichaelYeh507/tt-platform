@@ -150,6 +150,95 @@ export interface MatchDetail {
   rallies: Rally[];
 }
 
+export interface TrajectoryPoint {
+  t: number;
+  x: number;
+  y: number;
+  z: number;
+  frame: number | null;
+}
+
+export interface Trajectory {
+  id: string;
+  rally_id: string;
+  source_ref: string;
+  start_frame: number;
+  points: TrajectoryPoint[];
+  /** Points beneath the floor. Not clipped away; drawn and counted. */
+  n_below_floor: number;
+  n_points: number;
+}
+
+/**
+ * Reconstructed paths and how many of their points cannot be real.
+ *
+ * Measured 2026-08-14: 22.6 percent of points sit below z = 0 and 215 of 242
+ * paths contain at least one. Totals are over the whole match, not the returned
+ * slice, so changing `limit` cannot change the rate shown.
+ */
+export interface TrajectorySet {
+  trajectories: Trajectory[];
+  table_length_m: number;
+  table_width_m: number;
+  table_height_m: number;
+  n_points: number;
+  n_below_floor: number;
+  n_below_table: number;
+  n_outside_footprint: number;
+  n_trajectories_with_sub_floor: number;
+}
+
+/** A shape with the count it was taken over. There is no variant without n. */
+export interface Distribution {
+  n: number;
+  bins: { lo: number; hi: number; count: number }[];
+  p50: number | null;
+  p95: number | null;
+  minimum: number | null;
+  maximum: number | null;
+  unit: string;
+}
+
+export interface Heatmap {
+  grid_x: number;
+  grid_y: number;
+  table_length_m: number;
+  table_width_m: number;
+  cells: { ix: number; iy: number; count: number }[];
+  n: number;
+  /** Excluded rather than clamped, per spec section 12 test 4. */
+  n_excluded_off_table: number;
+  n_missing_coordinates: number;
+  max_cell: number;
+}
+
+export interface StrokeSplit {
+  n: number;
+  by_side: Record<string, number>;
+}
+
+export interface MatchAnalytics {
+  match_id: string;
+  rally_length: Distribution;
+  bounce_placement: Heatmap;
+  /**
+   * Median inter-frame speed per trajectory. The one distribution here that
+   * nothing validates, shipped by a recorded decision of 2026-08-14. Named for
+   * what it measures rather than "ball speed", because the median across an arc
+   * is weighted toward its slow phases and is not peak stroke speed.
+   */
+  in_flight_speed: Distribution;
+  stroke_split: StrokeSplit;
+  /** The claims that qualify the shapes above. Mostly gated, honestly. */
+  claims: Claim[];
+  /**
+   * Keys on this payload that no measurement backs. Sent by the server rather
+   * than hardcoded in the UI, so the disclosure cannot drift away from the data
+   * it is about.
+   */
+  unvalidated: string[];
+}
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -221,6 +310,12 @@ export const api = {
   listMatches: () => request<Match[]>("/matches"),
 
   getMatch: (id: string) => request<MatchDetail>(`/matches/${id}`),
+
+  getMatchAnalytics: (id: string) =>
+    request<MatchAnalytics>(`/matches/${id}/analytics`),
+
+  getTrajectories: (id: string, limit = 60) =>
+    request<TrajectorySet>(`/matches/${id}/trajectories?limit=${limit}`),
 
   listLabelSets: (target?: LabelTarget) =>
     request<LabelSet[]>(
