@@ -436,6 +436,72 @@ class TrajectorySetOut(BaseModel):
     n_trajectories_with_sub_floor: int
 
 
+class JobOut(BaseModel):
+    """One job, with everything a duration needs to be comparable.
+
+    `hardware` and `db_region` are not metadata here. `wall_clock_s` includes
+    every database round trip the handler made, so a duration without them is
+    partly a measurement of geography.
+    """
+
+    model_config = _FROM_DATACLASS
+    id: str
+    video_id: str
+    source_ref: str
+    kind: str
+    status: str
+    model_name: Optional[str]
+    hardware: Optional[str]
+    db_region: Optional[str]
+    started_at: Optional[datetime]
+    finished_at: Optional[datetime]
+    wall_clock_s: Optional[float]
+    compute_s: Optional[float]
+    # The four travel together. A percentile without its count is a number
+    # without a denominator, and a total without percentiles cannot tell a
+    # uniform slowdown from one stall.
+    compute_n: Optional[int]
+    compute_p50_ms: Optional[float]
+    compute_p95_ms: Optional[float]
+    compute_max_ms: Optional[float]
+    peak_mem_mb: Optional[float]
+    # Which quantity `peak_mem_mb` is. A column holding whichever was available
+    # is not a measurement.
+    peak_mem_source: Optional[str]
+    error: Optional[str]
+
+
+class KindSummaryOut(BaseModel):
+    model_config = _FROM_DATACLASS
+    kind: str
+    n_total: int
+    n_succeeded: int
+    n_failed: int
+    n_running: int
+    n_queued: int
+    wall_clock_s: Optional[float]
+    median_p50_ms: Optional[float]
+
+
+class JobsViewOut(BaseModel):
+    model_config = _FROM_DATACLASS
+    jobs: list[JobOut]
+    by_kind: list[KindSummaryOut]
+    n_total: int
+    n_failed: int
+    total_wall_clock_s: float
+    hardware: list[str]
+    regions: list[str]
+
+
+class PlayerOut(BaseModel):
+    model_config = _FROM_DATACLASS
+    id: str
+    full_name: str
+    handedness: Optional[str]
+    match_count: int
+
+
 class NoIntervalClaimOut(BaseModel):
     """A row too small for an interval to exist, carrying n and no estimate.
 

@@ -1,15 +1,19 @@
 """The FastAPI application.
 
-Phase 3 builds the labeling surface and nothing else. Spec section 9 lists
-eleven dashboard routes and this app serves the parts of section 7 that
-`/dashboard/label` needs: label sets, labels, freezing, and the videos and media
-behind them. The analytics, evidence and jobs surfaces are Phase 5, and CLAUDE.md
-is explicit that creating an app for labeling is not permission to build them.
+Serves every surface spec section 9 asks for, as of Phase 5 on 2026-08-14:
+labeling, evidence, matches and their analytics and trajectories, the job queue
+and players.
 
-`/matches/{id}/analytics` is the route hard rule 1 is really about, and it is
-deliberately absent rather than stubbed. A stub returning an empty analytics
-object is a shape a frontend can start rendering against, and by the time the
-numbers arrive the gating is somebody else's problem.
+**`/matches/{id}/analytics` is the route hard rule 1 is really about.** It was
+deliberately absent rather than stubbed through Phase 3, because a stub returning
+an empty analytics object is a shape a frontend can start rendering against and
+by the time the numbers arrive the gating is somebody else's problem. It now
+exists and returns the gated shapes for real: three of the four claims it carries
+come back gated, because bounce placement and stroke side have no labels.
+
+**One route is still absent rather than stubbed**, on the same reasoning:
+`POST /videos/{id}/jobs`, which section 7 specifies for enqueueing. A route that
+accepts a job and drops it is worse than no route.
 
 Run it with:
 
@@ -25,7 +29,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from src.api import db as api_db
-from src.api.routes import evidence, label_sets, matches, videos
+from src.api.routes import evidence, jobs, label_sets, matches, videos
 
 # The Next.js dev server. Credentials are not used across origins: the frontend
 # sends a bearer token it holds itself, so there is no cookie for a third party
@@ -53,10 +57,10 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title="tt-platform",
         description=(
-            "Table tennis broadcast analysis. This build serves the Phase 3 "
-            "labeling surface only."
+            "Table tennis broadcast analysis. Every rate returned here either "
+            "carries a denominator and an interval or comes back gated."
         ),
-        version="0.3.0",
+        version="0.5.0",
         lifespan=lifespan,
     )
 
@@ -87,12 +91,13 @@ def create_app() -> FastAPI:
         A health check that reports on a dependency invites being read as a
         status page, and this one is called by a dev server loop.
         """
-        return {"status": "ok", "surface": "phase 3 labeling"}
+        return {"status": "ok", "surface": "phase 5 dashboard"}
 
     app.include_router(label_sets.router)
     app.include_router(videos.router)
     app.include_router(evidence.router)
     app.include_router(matches.router)
+    app.include_router(jobs.router)
     return app
 
 

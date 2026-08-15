@@ -239,6 +239,61 @@ export interface MatchAnalytics {
   unvalidated: string[];
 }
 
+export interface Job {
+  id: string;
+  video_id: string;
+  source_ref: string;
+  kind: string;
+  status: string;
+  model_name: string | null;
+  /** A duration without its hardware and region is not comparable. */
+  hardware: string | null;
+  db_region: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  wall_clock_s: number | null;
+  compute_s: number | null;
+  /**
+   * The distribution, together. A total alone cannot tell a uniform slowdown
+   * from one stall, which is how a 2.2x throughput gap once sat unexplained.
+   */
+  compute_n: number | null;
+  compute_p50_ms: number | null;
+  compute_p95_ms: number | null;
+  compute_max_ms: number | null;
+  peak_mem_mb: number | null;
+  peak_mem_source: string | null;
+  error: string | null;
+}
+
+export interface KindSummary {
+  kind: string;
+  n_total: number;
+  n_succeeded: number;
+  n_failed: number;
+  n_running: number;
+  n_queued: number;
+  wall_clock_s: number | null;
+  median_p50_ms: number | null;
+}
+
+export interface JobsView {
+  jobs: Job[];
+  by_kind: KindSummary[];
+  n_total: number;
+  n_failed: number;
+  total_wall_clock_s: number;
+  hardware: string[];
+  regions: string[];
+}
+
+export interface Player {
+  id: string;
+  full_name: string;
+  handedness: string | null;
+  match_count: number;
+}
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -316,6 +371,13 @@ export const api = {
 
   getTrajectories: (id: string, limit = 60) =>
     request<TrajectorySet>(`/matches/${id}/trajectories?limit=${limit}`),
+
+  listJobs: (status?: string) =>
+    request<JobsView>(
+      status ? `/jobs?status=${encodeURIComponent(status)}` : "/jobs",
+    ),
+
+  listPlayers: () => request<Player[]>("/players"),
 
   listLabelSets: (target?: LabelTarget) =>
     request<LabelSet[]>(

@@ -35,10 +35,10 @@ const ITEMS: Item[] = [
   { href: "/dashboard/evidence", label: "Evidence", icon: Scale, ready: true },
   { href: "/dashboard/label", label: "Label", icon: ClipboardList, ready: true },
   { href: "/dashboard/matches", label: "Matches", icon: ListVideo, ready: true },
-  { href: "/dashboard/players", label: "Players", icon: Users },
-  { href: "/dashboard/compare", label: "Compare", icon: Columns2 },
-  { href: "/dashboard/jobs", label: "Jobs", icon: BarChart3 },
-  { href: "/dashboard/settings", label: "Settings", icon: Settings },
+  { href: "/dashboard/players", label: "Players", ready: true, icon: Users },
+  { href: "/dashboard/compare", label: "Compare", ready: true, icon: Columns2 },
+  { href: "/dashboard/jobs", label: "Jobs", ready: true, icon: BarChart3 },
+  { href: "/dashboard/settings", label: "Settings", ready: true, icon: Settings },
 ];
 
 export function DashboardNav() {

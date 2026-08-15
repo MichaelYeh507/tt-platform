@@ -30,8 +30,12 @@ found serving twelve hour old code under the system interpreter with no
 
 WHERE IT STANDS
 
-Phases 0, 0.5, 1, 2a, 3, 2b and 4 are all closed. **Phase 5 is next and none of
-it exists** beyond /dashboard/label. 840 tests pass, 0 failed, 0 skipped.
+Phases 0, 0.5, 1, 2a, 3, 2b, 4 and 5 are all closed. **Phase 6, publish, is
+next.** 904 backend tests and 30 frontend tests pass, 0 failed, 0 skipped.
+
+All ten spec section 9 surfaces are built as of 2026-08-14. What Phase 6 needs
+from them is a demo GIF, which ENGINEERING-STANDARDS calls non-negotiable and
+which now has nine working surfaces to record rather than one.
 
 Phase 4 closed 2026-08-14 and produced the first rates in the project.
 `eval_runs` holds 54 rows where it held zero.
@@ -120,9 +124,75 @@ overstating what it has; 03 is the exception and goes the other way.
 
 START HERE
 
-Phase 5: analytics and the frontend. Spec section 9 lists eleven routes and only
-/dashboard/label is built. The exit condition is that a stranger loads a match
-and sees gated analytics.
+**A design pass, before Phase 6.** Phase 5 built all ten surfaces and the owner
+then reviewed them in a browser and judged that the site looks like a mess. That
+is a verdict on the visual design and not on correctness: the gating, the numbers
+and the tests were not the complaint. Phase 6's demo GIF would otherwise record a
+product that looks like a prototype, so the design pass comes first.
+
+**The cause is measured, not a matter of taste.** `rounded-xl border
+border-zinc-200` is hand written **15 times**, `border-zinc-200` appears **36
+times**, six radius values are in use with no scale, and
+`frontend/src/components/ui/` does not exist. No primitive layer, so a card was
+copied fifteen times and fifteen cards drift.
+
+**Do these in order. The first one makes the rest cheap.**
+
+1. Tokens, a radius and elevation scale, and `Card` / `Button` / `Badge` / `Stat`
+   primitives, then refactor the 15 hand built cards onto `Card`. `cva`, `clsx`
+   and `tailwind-merge` are already installed and unused.
+2. Dark by default. Re-validate the sequential chart ramp against the new
+   surface; it was checked against `#ffffff` and `#09090b` and is monotonic in
+   relative luminance, 0.743 down to 0.038.
+3. **The video page as hero, including the two things spec section 9 asked for
+   and Phase 5 did not build**: a trajectory overlay on the video and bounce
+   markers. `/dashboard/matches/[id]` has a player, a rally timeline and a
+   separate 3D scene below it, and nothing drawn on the footage.
+4. Motion: page transitions, card entrances, timeline scrub feedback.
+5. Sweep the remaining pages onto the primitives.
+
+**The overlay is real data and is already in the database, unused.** 80,936 ball
+detections carry `x_px` and `y_px` per frame on 1920x1080 footage, frame indices
+1 to 29,999. Drive it from `video.currentTime * fps -> frame -> detection`. Where
+a frame has no detection, draw nothing: do not interpolate something plausible.
+
+**An external design tool is being chosen by the owner for the visual
+direction.** Expect mockups to port rather than an app to adopt. Three
+mismatches to plan for: Next 16 makes `params` a Promise while most tools emit
+14/15 idiom; Tailwind v4 here is CSS first with `@theme inline` and **no
+`tailwind.config.js`**, while generated code assumes v3 plus a `shadcn init` this
+repo does not have; and generated dashboards arrive full of invented metrics,
+which here means shot quality, similarity and win probability that hard rule 2
+bans by name. A design brief encoding the real data shapes was offered and is not
+yet written.
+
+**The guard.** `Claim.tsx` and `lib/claim.ts` keep their logic and only their
+classNames change. Every metric card needs four slots: value, n as `93 / 200`,
+interval, and method label. Three visually distinct states: measured, gated with
+`have of need` plus its rationale, and unvalidated in amber. **If a claim test
+fails during a styling change, the change is wrong.**
+
+**One framing correction worth carrying.** I argued for "an instrument, not a
+highlight reel" and for restraint. The owner rejected that and wants it to look
+the part. The framing was a false choice: looking impressive and every number
+carrying a denominator are not in tension, because the constraint is on what a
+card claims and not on how it looks.
+
+THEN PHASE 6: publish. README to Part 1, demo GIF, acknowledgements, limitations,
+architecture decision, test count, Part 3 checklist. The exit condition is a
+fresh clone by a stranger running in five minutes. Nine working surfaces now
+exist to record the GIF from rather than one.
+
+**Phase 5 closed 2026-08-14.** Its exit condition was restated to a **signed in**
+stranger rather than met by opening the tables: `0002_rls.sql` gives the four
+evidence tables a select policy of authenticated only and gives anon none, so an
+anonymous read returns zero rows rather than an error and would render as a
+project with no measurements. Recorded in PROJECT-STATE with its cost, which is
+that the deployed demo sits behind a login.
+
+Everything below this line is retained because it still constrains how the
+Phase 4 numbers may be quoted. The Phase 5 guidance that follows was acted on
+and is kept as the record of why the surfaces look the way they do.
 
 **The gating is the point, not the charts.** Every rate the API returns comes
 from an eval_runs row with a denominator and a Wilson interval, or comes back as

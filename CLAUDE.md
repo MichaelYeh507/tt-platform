@@ -132,8 +132,11 @@ notebook, and the labeling tool is a product surface.
 - DB: Supabase Postgres, RLS on all user-owned tables
 - Models: torch.hub, `segformerpp_b0` / `segformerpp_b2` / `wasb`. **Never
   ViTPose, never mmcv.**
-- Frontend: Next.js App Router, TypeScript, Tailwind, Recharts
-- Tests: pytest
+- Frontend: Next.js 16 App Router, TypeScript, Tailwind v4, Recharts. Added in
+  Phase 5: Radix primitives with cva/clsx/tailwind-merge, lucide, next-themes,
+  react-query, framer-motion, and three via @react-three/fiber for the
+  trajectory viewer. **Never ultralytics**: AGPL-3.0 on a public repo.
+- Tests: pytest, and vitest for the frontend
 
 ---
 
@@ -146,8 +149,16 @@ backend/src/engines/         torch.hub wrappers, swappable by config
 backend/src/worker/          job claim loop
 backend/src/eval/            wilson.py, median.py, harness.py, phase4.py, frame_set.py
 backend/tests/               pytest
-frontend/src/app/dashboard/  routes per spec §9
+frontend/src/app/dashboard/  all ten routes per spec §9
+frontend/src/components/     Claim.tsx is the one that renders a measurement
+frontend/src/components/charts/  ChartFrame takes `n` as a required prop
+frontend/src/lib/claim.ts    the measured | gated | no_interval union
 ```
+
+**`components/Claim.tsx` is the only component that renders a measured number**,
+and `lib/claim.ts` is hard rule 1 expressed so the compiler checks it. A card
+cannot be handed a bare rate because the union has nowhere to put one. Anything
+new that displays a number goes through it rather than around it.
 
 **`README.md` at the root carries measured numbers and nothing else.** It was
 absent until 2026-08-14 because hard rule 9 forbids writing a result before the
@@ -191,7 +202,7 @@ measurement; this one gated nothing.
 | 3 labeling tool | 200 rally boundaries labeled at 150+/hr, set frozen | **Closed 2026-08-14, two of three met and the third waived.** 200 rally boundaries and 40 replay marks across 5 sources and 4 matches; set frozen 00:51:14Z and immutability proven. The rate is **138.2/hr post-fix, 129.6 over all 200**, at the 6.0 to 19.9 min plateau the gap distribution picks out, so the 150 was **missed**. Waived by the project owner rather than resolved by choosing a passing cut. Quote no rate from this without its idle cut |
 | 2b pipeline at volume | The same pipeline run across the labeled corpus | **Closed 2026-08-14.** Both passes across all five examined extents: 78,943 detections in 5.89 GPU hours, then 242 rallies, 242 trajectories, 167 bounces. Scope was the whole examined extent, not the labeled rally spans, because precision has no denominator otherwise |
 | 4 measurement | Three numbers exist in `eval_runs` with intervals | **Closed 2026-08-14.** 54 rows. Rally boundary recall **0.465** [0.397, 0.534] on 200 labeled boundaries, precision **0.195** [0.162, 0.233] on 476 produced ones, median offset **+12 frames** on 93 matched pairs. Frame set frozen at 78,953 frames. Read `PHASE4-RESULTS.md` before quoting any of it: recall is a joint test of finding the rally and agreeing about the instant, and precision is capped at 0.420 by over production |
-| 5 analytics + frontend | A stranger loads a match and sees gated analytics | Not started |
+| 5 analytics + frontend | A **signed in** stranger loads a match and sees gated analytics | **Closed 2026-08-14.** All ten section 9 surfaces built. The condition was restated from "a stranger" because the four evidence tables have no anon select policy, so an anonymous read returns zero rows rather than an error and renders as a project with no measurements. Restatement and cost in `PROJECT-STATE.md` |
 | 6 publish | Fresh clone by a stranger runs in five minutes | Not started |
 
 Phase 0.5 was inserted deliberately: reproduction fidelity was the cheapest
@@ -239,7 +250,8 @@ Write tests alongside the code that produces numbers, not afterward.
 10. Stroke classifier including the facing-away left/right swap
 11. Routes, auth, RLS
 
-The original target was 60 to 80. **840 as of 2026-08-14**, 412 at the Phase 2a close, and the target is
+The original target was 60 to 80. **904 backend and 30 frontend as of 2026-08-14**,
+840 at the Phase 4 close and 412 at the Phase 2a close, and the target is
 retired rather than restated: it was a floor for "enough tests exist", and items
 3, 6, 8 and 9 turned out to need many small cases each rather than one. Do not
 read the count as progress. `pytest -q` output goes in the README at Phase 6.

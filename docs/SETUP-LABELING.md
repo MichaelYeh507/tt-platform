@@ -1,7 +1,11 @@
 # Running the labeling tool
 
 Phase 3's surface: a FastAPI backend and a Next.js page at `/dashboard/label`.
-Everything else in spec section 9 is Phase 5 and is not built.
+
+**The other nine surfaces in spec section 9 were built in Phase 5 on
+2026-08-14** and are reached from the same dev servers this document starts.
+Nothing below changes; the labeling tool is unchanged and its set is still
+frozen.
 
 Read `docs/SETUP-GUIDE.md` first for the database and corpus setup this assumes.
 

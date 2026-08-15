@@ -203,7 +203,7 @@ Then copy `.env.example` to `.env`, fill in a Postgres connection string, apply
 in that order, and run `python fetch.py` to rebuild the corpus from source refs.
 
 ```bash
-python -m pytest -q                        # 829 tests
+python -m pytest -q                        # 904 tests
 python -m src.worker.runner                # the job worker
 python scripts/run_phase4.py --dry-run     # the rally evaluation, writes nothing
 ```
@@ -237,4 +237,5 @@ Full setup in [`docs/SETUP-GUIDE.md`](docs/SETUP-GUIDE.md).
 
 FastAPI, Python 3.12, psycopg. Supabase Postgres with row level security on every
 user owned table. A separate worker process claiming jobs with `FOR UPDATE SKIP
-LOCKED`. Next.js App Router, TypeScript, Tailwind. pytest.
+LOCKED`. Next.js 16 App Router, TypeScript, Tailwind v4, Recharts, and three.js
+for the trajectory viewer. pytest, and vitest for the frontend.

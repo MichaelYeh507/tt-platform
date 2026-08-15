@@ -333,10 +333,17 @@ turning every RLS assertion vacuous.
 
 ## Tests
 
-**840 collected. 840 passed, 0 failed, 0 skipped** against the scratch project
-on 2026-08-14 after Phase 4, in 241 s. It was 212 at the Phase 1 close, **412 at
-the Phase 2a close on 2026-08-12**, 640 at the Phase 3 close and 728 at the
-Phase 2b close.
+**904 backend collected. 904 passed, 0 failed, 0 skipped** against the scratch
+project on 2026-08-14 after Phase 5, in 215 s, plus **30 frontend tests** under
+vitest, which did not exist before Phase 5. The backend was 212 at the Phase 1
+close, **412 at the Phase 2a close on 2026-08-12**, 640 at the Phase 3 close,
+728 at the Phase 2b close and 840 at the Phase 4 close.
+
+**The 64 added by Phase 5** are 13 for the evidence surface and its gate, 21 for
+the analytics distributions including the off table exclusion, 14 for the stroke
+classifier on synthetic keypoints, 10 for the queue, and 6 for the match routes.
+The frontend 30 cover the claim formatter, the card that renders it, and the
+rally duration constants.
 
 **The 112 added by Phase 4** are 40 for the matching rule in
 `tests/test_harness.py`, 17 for the median and its order statistic interval, and
@@ -706,6 +713,99 @@ count, and this is the largest open question going into Phase 4.
 ---
 
 ## Decisions overruled, with their cost
+
+**Phase 5 is closed with one recorded scope gap and one review verdict,
+2026-08-14.**
+
+**The gap.** Spec section 9 asks `/dashboard/matches/[id]` for a "video player
+with **trajectory overlay**, rally timeline, **bounce markers**". The rally
+timeline exists and a separate 3D scene sits below the video. **Neither of the
+two things that go on the video was built.** The material for both is already in
+the database and unused by the UI: **80,936 ball detections carrying `x_px` and
+`y_px` per frame**, on 1920x1080 footage. An overlay driven by
+`video.currentTime * fps -> frame -> detection` is real data rather than
+decoration, and where a frame has no detection it must show nothing rather than
+interpolate something plausible. Recorded rather than quietly dropped.
+
+**The verdict.** The owner reviewed all ten surfaces in a browser, which closes
+the gap where nothing had been seen rendered, and judged that the site looks like
+a mess. That is a verdict on the visual design and not on correctness: the
+gating, the numbers and the tests were not the complaint. The cause is measured
+rather than guessed. `rounded-xl border border-zinc-200` is hand written **15
+times**, `border-zinc-200` appears **36 times**, six radius values are in use
+with no scale, and `frontend/src/components/ui/` does not exist. There is no
+primitive layer, so a card was hand copied fifteen times and fifteen cards drift.
+
+**The next work is a design pass**, ordered so that tokens, a radius and
+elevation scale, and `Card`/`Button`/`Badge`/`Stat` primitives come first,
+because they are the surface any generated design lands on. Then dark by default,
+re-validating the chart ramp against the new surface. Then the video page as hero
+with the overlay and bounce markers. Then motion, then a sweep of the remaining
+pages. An external design tool will be used for the visual direction, and its
+output is expected to be mockups to port rather than an app to adopt: Next 16
+makes `params` a Promise, Tailwind v4 here is CSS first with no
+`tailwind.config.js`, and generated dashboards arrive full of invented metrics
+that hard rule 2 bans by name.
+
+**The guard for the design pass**: `Claim.tsx` and `lib/claim.ts` keep their
+logic and only their classNames change. If a claim test fails during a styling
+change, the change is wrong.
+
+**All ten spec section 9 surfaces are built, 2026-08-14.** `/dashboard/evidence`,
+`label`, `matches`, `matches/[id]`, `matches/[id]/analytics`, `players`,
+`compare`, `jobs` and `settings`. Backend 904 tests, frontend 30.
+
+**Three of them are deliberately empty or read only, and each says why on the
+page rather than looking unfinished.** `players` holds no rows because TTHQ
+publishes video ids and not fixtures, so `link_matches.py` left `player_near` and
+`player_far` null rather than reading names off a scoreboard and asserting them
+as data. `compare` shows two matches side by side with no similarity score and no
+composite index, which is the honest replacement for the matchup recommendation
+a comparable product leads with and which hard rule 2 bans by name. `settings`
+reports the model configuration and does not offer to change it: every published
+rate names the frozen frame set it was computed over, and switching a detector
+underneath would leave those numbers describing a pipeline that no longer exists.
+
+**The jobs surface reports cost as a distribution and computes no power verdict.**
+p50, p95, max and n travel together because migration 0003's argument still
+holds, and `hardware` and `db_region` travel with every duration because
+`wall_clock_s` includes round trips. The battery diagnostic is named on the page
+so a reader can apply it; nothing infers it, because the owner declined a
+`power_source` column on 2026-08-12 and inventing the verdict would put a guess
+where a measurement was refused.
+
+**The stroke classifier is built and the pose model is deliberately not chosen,
+2026-08-14.** Spec section 12 test 10 asks for the classifier to be tested "on
+synthetic keypoint sequences", which specifies it independently of whatever
+produces the joints, so `src/api/services/stroke.py` and its 14 tests exist while
+`src/engines/pose.py` is an interface with no model behind it.
+
+**Why the model choice is deferred rather than made.** `stroke_side_accuracy` is
+gated at 200 labeled strokes and has zero, so no pose model puts anything on
+screen until a labeling session follows it. The choice is also better made later:
+with labels in hand a candidate can be measured, and without them it is a guess.
+Ruled out already and recorded so nobody re-derives it: **ViTPose**, because
+loading it pulls in mmcv and Phase 0 made "torch.hub loads without mmcv" an exit
+criterion, and **ultralytics**, because AGPL-3.0 is a viral licence on a
+repository intended to be public. **torchvision 0.21.0 already ships
+`keypointrcnn_resnet50_fpn`**, BSD, multi person, COCO 17, and is the likely
+default when one is needed.
+
+**Every threshold in the classifier is unmeasured and says so.** No pose model
+means no keypoint data to characterise, so each is a named parameter carrying its
+reasoning, and each is dimensionless, expressed against the player's own torso
+rather than in pixels, so it encodes no camera distance. They have to be
+calibrated against labeled strokes before any number derived from them is quoted.
+
+**Two defects were found by the tests rather than by review.** The facing check
+first normalised the shoulder separation by itself, which is vacuous, so the edge
+on guard could never fire and a player square to the camera got a confident
+facing from two pixels of noise; it now normalises against torso height, the one
+torso dimension that does not collapse as a player turns. And a variable holding
+"faces the camera" was named `away`, which is the exact confusion the module
+exists to prevent. Both mutants were re-introduced afterwards to prove which
+assertions caught them: the sign flip fails six tests, the vacuous scale fails
+two.
 
 **Uplift's reconstruction puts 22.6 percent of its points below the floor,
 measured 2026-08-14.** Over all 242 trajectories and 27,623 reconstructed
