@@ -36,8 +36,8 @@ export function SectionHeading({
           className={cn(
             "tracking-tight text-ink",
             level === "h1"
-              ? "text-2xl font-semibold"
-              : "text-sm font-semibold",
+              ? "text-[28px] font-semibold"
+              : "text-sm font-semibold uppercase tracking-[0.12em]",
           )}
         >
           {title}

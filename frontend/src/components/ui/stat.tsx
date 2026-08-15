@@ -48,6 +48,7 @@ export function Stat({
   hint,
   className,
   emphasis = "normal",
+  tone = "ink",
 }: {
   label: string;
   value: string | number;
@@ -58,6 +59,12 @@ export function Stat({
   className?: string;
   /** `lead` is the one number a panel is about. At most one per panel. */
   emphasis?: "normal" | "lead";
+  /**
+   * `accent` marks the count of measured things, and only that. The accent is
+   * spent on measurement across the product, so a Stat wearing it is making
+   * the same statement a lit claim card edge makes.
+   */
+  tone?: "ink" | "accent";
 }) {
   const text = typeof value === "number" ? value.toLocaleString() : value;
   if (process.env.NODE_ENV !== "production") {
@@ -72,7 +79,8 @@ export function Stat({
       <span className="flex items-baseline gap-2">
         <span
           className={cn(
-            "font-mono tracking-tight tabular-nums text-ink",
+            "font-mono tracking-tight tabular-nums",
+            tone === "accent" ? "text-accent" : "text-ink",
             emphasis === "lead" ? "text-3xl sm:text-4xl" : "text-xl",
           )}
         >

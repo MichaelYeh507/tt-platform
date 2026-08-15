@@ -17,35 +17,38 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/cn";
 
 const card = cva(
-  "relative flex flex-col rounded-card border transition-[border-color,box-shadow,transform] duration-200",
+  "relative flex flex-col rounded-card transition-[box-shadow,transform] duration-200",
   {
     variants: {
       /**
-       * Where the panel sits in the stack. Higher is lighter in both themes,
-       * which is what the elevation tokens guarantee.
+       * The material panel from `globals.css`. Since 2026-08-15 the seven
+       * layer treatment is the panel and the elevation keys are kept so call
+       * sites read unchanged; the material's own shadow stack carries the
+       * separation the old shadow scale did.
        */
       elevation: {
-        flat: "border-line bg-surface-1",
-        raised: "border-line bg-surface-2 shadow-e2",
-        floating: "border-line-strong bg-surface-2 shadow-e3",
+        flat: "mat-panel",
+        raised: "mat-panel",
+        floating: "mat-panel",
         /** No fill at all. For a region that groups without enclosing. */
-        bare: "border-transparent bg-transparent",
+        bare: "bg-transparent",
       },
       /**
        * What the panel is saying about its own contents.
        *
-       * `pending` is the gated state: dashed, because the border itself says
-       * "not finished yet" without needing a word. `caution` is the amber
-       * state and is spent on exactly one thing, the single recorded exception
-       * to hard rule 2. The two must never look alike, which is why one is a
-       * dashed neutral and the other a solid amber tint.
+       * `pending` is the gated state. It keeps every material layer and spends
+       * no accent on its edge, because a gated card must not look broken and
+       * must not look measured either. `caution` is the amber state and is
+       * spent on exactly one thing, the single recorded exception to hard
+       * rule 2. The two must never look alike, which is why one is a neutral
+       * edged panel and the other an amber tinted one.
        */
       tone: {
         neutral: "",
-        pending: "border-dashed",
-        caution: "border-caution/40 bg-caution-soft",
-        alarm: "border-alarm/40 bg-alarm-soft",
-        accent: "border-accent/40 bg-accent-soft",
+        pending: "mat-panel--gated",
+        caution: "mat-edge-caution [--mat-bg:var(--caution-soft)]",
+        alarm: "mat-edge-alarm [--mat-bg:var(--alarm-soft)]",
+        accent: "mat-edge-accent [--mat-bg:var(--accent-soft)]",
       },
       pad: {
         none: "",
@@ -55,7 +58,7 @@ const card = cva(
       },
       /** Adds the hover affordance. Only for a card that is a link or a button. */
       interactive: {
-        true: "cursor-pointer hover:-translate-y-0.5 hover:border-line-strong hover:shadow-e2",
+        true: "cursor-pointer mat-panel--hover",
         false: "",
       },
     },

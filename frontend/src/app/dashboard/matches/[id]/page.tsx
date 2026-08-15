@@ -25,11 +25,11 @@ import { TrajectoryLegend } from "@/components/TrajectoryScene";
 import { VideoStage } from "@/components/VideoStage";
 import { SignIn } from "@/components/SignIn";
 import {
-  Badge,
   Button,
   Card,
   PageShell,
   SectionHeading,
+  Stat,
 } from "@/components/ui";
 import {
   ApiError,
@@ -199,17 +199,7 @@ export default function MatchDetailPage(
           </Button>
         }
       />
-      {/* Counts, not rates. Nothing here is divided by anything. */}
-      <div className="mt-3 flex flex-wrap gap-1.5">
-        <Badge tone="neutral">{detail.match.video_count} videos</Badge>
-        <Badge tone="neutral">{detail.match.rally_count} rallies</Badge>
-        <Badge tone="neutral">{detail.match.bounce_count} bounces</Badge>
-        <Badge tone="neutral">
-          {detail.match.trajectory_count} trajectories
-        </Badge>
-      </div>
-
-      <div className="mt-8 grid gap-8 lg:grid-cols-[minmax(0,2.4fr)_minmax(0,1fr)]">
+      <div className="mt-6 grid gap-8 lg:grid-cols-[minmax(0,2.4fr)_minmax(0,1fr)]">
         <div className="min-w-0">
           <VideoStage
             mediaUrl={mediaUrl}
@@ -268,6 +258,15 @@ export default function MatchDetailPage(
         </div>
 
         <aside className="min-w-0">
+          {/* What this match holds, where the eye lands first. Counts, not
+              rates: nothing here is divided by anything. */}
+          <Card pad="md" className="mb-6 grid grid-cols-2 gap-x-4 gap-y-5">
+            <Stat label="Videos" value={detail.match.video_count} />
+            <Stat label="Rallies" value={detail.match.rally_count} />
+            <Stat label="Bounces" value={detail.match.bounce_count} />
+            <Stat label="Trajectories" value={detail.match.trajectory_count} />
+          </Card>
+
           <SectionHeading
             title="Rallies"
             /* The basis is always stated. A duration that silently switches

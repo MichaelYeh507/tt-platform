@@ -79,22 +79,39 @@ function Measured({ claim }: { claim: MeasuredClaim }) {
       <CardHeader>
         <CardTitle>{humanize(claim.metric)}</CardTitle>
         {claim.stratum && <Badge tone="mono">{claim.stratum}</Badge>}
+        {/* The state, declared. The accent is spent on measurement and on
+            nothing else, which is the visual hierarchy of the three states. */}
+        {!claim.stratum && (
+          <span className="inline-flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-[0.12em] text-accent">
+            <span
+              className="size-1.5 rounded-full bg-accent shadow-[0_0_8px_var(--accent)]"
+              aria-hidden
+            />
+            Measured
+          </span>
+        )}
       </CardHeader>
 
-      <div className="flex items-baseline gap-3">
-        <span className="font-mono text-4xl tracking-tight tabular-nums text-ink">
-          {formatPointEstimate(claim)}
-        </span>
-        {/* The denominator sits next to the estimate, not in a tooltip. */}
-        <span className="font-mono text-sm tabular-nums text-ink-faint">
-          {formatClaimN(claim)}
-        </span>
+      {/* The readout well. Purely presentational: the value and denominator
+          inside it are the same two spans they were before the material pass. */}
+      <div className="mat-well relative overflow-hidden rounded-control px-4 py-3">
+        <div className="relative flex items-baseline gap-3">
+          <span className="font-mono text-4xl tracking-tight tabular-nums text-ink">
+            {formatPointEstimate(claim)}
+          </span>
+          {/* The denominator sits next to the estimate, not in a tooltip. */}
+          <span className="font-mono text-sm tabular-nums text-ink-faint">
+            {formatClaimN(claim)}
+          </span>
+        </div>
       </div>
 
       <div className="text-xs text-ink-muted">
         <span className="font-mono tabular-nums">{formatInterval(claim)}</span>
         <span className="mx-1.5 text-ink-faint">·</span>
-        {intervalLabel(claim)}
+        <span className="text-[11px] uppercase tracking-[0.08em] text-ink-faint">
+          {intervalLabel(claim)}
+        </span>
       </div>
 
       {(denominatorIsModelChosen(claim) || isCensored(claim)) && (
@@ -124,18 +141,25 @@ function Gated({ claim }: { claim: GatedClaim }) {
         </span>
       </CardHeader>
 
-      {/* No estimate, because there is not one. The counts are the content. */}
-      <div className="flex items-baseline gap-2">
-        <span className="font-mono text-4xl tracking-tight tabular-nums text-ink-faint">
-          {claim.have}
-        </span>
-        <span className="font-mono text-sm tabular-nums text-ink-faint">
-          of {claim.need} labels
-        </span>
+      {/* No estimate, because there is not one. The counts are the content,
+          and they sit in the same well at the same size a measured value does,
+          because a gated card carries the same mass as a measured one. The
+          hatch is what says reserved rather than empty. */}
+      <div className="mat-well mat-hatch relative overflow-hidden rounded-control px-4 py-3">
+        <div className="relative flex items-baseline gap-2">
+          <span className="font-mono text-4xl tracking-tight tabular-nums text-ink-muted">
+            {claim.have}
+          </span>
+          <span className="font-mono text-sm tabular-nums text-ink-faint">
+            of {claim.need} labels
+          </span>
+        </div>
       </div>
 
+      {/* Ticks rather than a filled bar: a bar invites reading the fill as a
+          rate, and this is a count of labels against a seeded threshold. */}
       <div
-        className="h-1 overflow-hidden rounded-full bg-fill"
+        className="mat-ticks h-1.5 overflow-hidden rounded-full opacity-60"
         role="progressbar"
         aria-valuenow={claim.have}
         aria-valuemin={0}
@@ -143,10 +167,13 @@ function Gated({ claim }: { claim: GatedClaim }) {
         aria-label={`${humanize(claim.metric)} labelling progress`}
       >
         <div
-          className="h-full rounded-full bg-line-strong"
+          className="h-full rounded-full bg-ink-faint"
           style={{ width: `${fraction * 100}%` }}
         />
       </div>
+      <span className="text-[11px] uppercase tracking-[0.08em] text-ink-faint">
+        {claim.need - claim.have} more labels unlock this
+      </span>
 
       <p className="text-xs leading-relaxed text-ink-muted">
         {claim.rationale}
@@ -161,13 +188,22 @@ function NoInterval({ claim }: { claim: NoIntervalClaim }) {
       <CardHeader>
         <CardTitle>{humanize(claim.metric)}</CardTitle>
         {claim.stratum && <Badge tone="mono">{claim.stratum}</Badge>}
+        {!claim.stratum && (
+          <span className="text-[10px] font-medium uppercase tracking-[0.12em] text-ink-faint">
+            No interval
+          </span>
+        )}
       </CardHeader>
 
-      {/* n stands where the estimate would be, because n is what there is. */}
-      <div className="flex items-baseline gap-2">
-        <span className="font-mono text-4xl tracking-tight tabular-nums text-ink-faint">
-          n = {claim.n}
-        </span>
+      {/* n stands where the estimate would be, because n is what there is. The
+          well is plain rather than hatched: this is not waiting on labels, it
+          is a sample too small for an interval to exist at all. */}
+      <div className="mat-well relative overflow-hidden rounded-control px-4 py-3">
+        <div className="relative flex items-baseline gap-2">
+          <span className="font-mono text-4xl tracking-tight tabular-nums text-ink-muted">
+            n = {claim.n}
+          </span>
+        </div>
       </div>
 
       <p className="inline-flex items-center gap-1.5 text-xs text-ink-muted">

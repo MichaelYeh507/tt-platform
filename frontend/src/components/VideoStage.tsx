@@ -23,7 +23,21 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Circle, CircleDot, Crosshair, Layers, PauseCircle } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
+  Circle,
+  CircleDot,
+  Crosshair,
+  Layers,
+  Pause,
+  PauseCircle,
+  Play,
+  SkipBack,
+  SkipForward,
+} from "lucide-react";
 
 import { BallOverlay, type OverlayFrameState } from "@/components/BallOverlay";
 import { Badge, Button } from "@/components/ui";
@@ -106,6 +120,55 @@ export function VideoStage({
 
   const containerRef = useRef<HTMLDivElement | null>(null);
 
+  // Whether the element is playing, mirrored into state so the transport bar's
+  // play button can show which of its two actions a click will take.
+  const [paused, setPaused] = useState(true);
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    const onPlay = () => setPaused(false);
+    const onPause = () => setPaused(true);
+    setPaused(video.paused);
+    video.addEventListener("play", onPlay);
+    video.addEventListener("pause", onPause);
+    return () => {
+      video.removeEventListener("play", onPlay);
+      video.removeEventListener("pause", onPause);
+    };
+  }, [videoRef, mediaUrl]);
+
+  // One implementation each, shared by the keys and the transport buttons, so
+  // the two ways of stepping cannot drift apart.
+  const step = useCallback(
+    (frames: number) => {
+      const video = videoRef.current;
+      if (!video) return;
+      video.pause();
+      video.currentTime = Math.max(0, frameToTime(state.frame + frames, fps));
+    },
+    [videoRef, fps, state.frame],
+  );
+
+  const seekToSpan = useCallback(
+    (direction: 1 | -1) => {
+      const video = videoRef.current;
+      if (!video) return;
+      const span = adjacentSpan(spans, state.frame, direction);
+      if (span) {
+        video.pause();
+        video.currentTime = frameToTime(span.start_frame, fps);
+      }
+    },
+    [videoRef, spans, fps, state.frame],
+  );
+
+  const togglePlay = useCallback(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (video.paused) void video.play();
+    else video.pause();
+  }, [videoRef]);
+
   /**
    * The same keys the labeling tool uses, because a person who has learned one
    * surface of this product should not have to learn a second vocabulary for
@@ -127,23 +190,10 @@ export function VideoStage({
         return;
       }
 
-      const step = (frames: number) => {
-        video.pause();
-        video.currentTime = Math.max(0, frameToTime(state.frame + frames, fps));
-      };
-      const seekToSpan = (direction: 1 | -1) => {
-        const span = adjacentSpan(spans, state.frame, direction);
-        if (span) {
-          video.pause();
-          video.currentTime = frameToTime(span.start_frame, fps);
-        }
-      };
-
       switch (event.key.toLowerCase()) {
         case " ":
           event.preventDefault();
-          if (video.paused) void video.play();
-          else video.pause();
+          togglePlay();
           break;
         case "j":
           event.preventDefault();
@@ -187,7 +237,7 @@ export function VideoStage({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [videoRef, fps, spans, state.frame]);
+  }, [videoRef, fps, step, seekToSpan, togglePlay]);
 
   return (
     <div className="overflow-hidden rounded-panel border border-line bg-black shadow-e3">
@@ -249,18 +299,6 @@ export function VideoStage({
                     </Badge>
                   ))}
               </div>
-
-              <Button
-                type="button"
-                size="sm"
-                variant={showOverlay ? "active" : "secondary"}
-                aria-pressed={showOverlay}
-                onClick={() => setShowOverlay(!showOverlay)}
-                className="pointer-events-auto"
-              >
-                <Crosshair className="size-3" aria-hidden />
-                Overlay
-              </Button>
             </div>
           </>
         ) : (
@@ -271,6 +309,104 @@ export function VideoStage({
           </div>
         )}
       </div>
+
+      {/* The transport. Every control here is a keyboard action made visible,
+          calling the same function the key calls, because a control that only
+          exists as a shortcut is a control most viewers never find. The title
+          on each button teaches the key it mirrors. */}
+      {mediaUrl && (
+        <div className="flex flex-wrap items-center justify-center gap-1 border-t border-line bg-surface-1 px-4 py-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            title="Previous rally  ["
+            aria-label="Previous rally"
+            onClick={() => seekToSpan(-1)}
+          >
+            <SkipBack className="size-3.5" aria-hidden />
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            title="Back 10 frames  shift+,"
+            aria-label="Back 10 frames"
+            onClick={() => step(-10)}
+          >
+            <ChevronsLeft className="size-3.5" aria-hidden />
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            title="Back one frame  ,"
+            aria-label="Back one frame"
+            onClick={() => step(-1)}
+          >
+            <ChevronLeft className="size-3.5" aria-hidden />
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            title="Play or pause  space"
+            aria-label={paused ? "Play" : "Pause"}
+            onClick={togglePlay}
+            className="mx-1"
+          >
+            {paused ? (
+              <Play className="size-4" aria-hidden />
+            ) : (
+              <Pause className="size-4" aria-hidden />
+            )}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            title="Forward one frame  ."
+            aria-label="Forward one frame"
+            onClick={() => step(1)}
+          >
+            <ChevronRight className="size-3.5" aria-hidden />
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            title="Forward 10 frames  shift+."
+            aria-label="Forward 10 frames"
+            onClick={() => step(10)}
+          >
+            <ChevronsRight className="size-3.5" aria-hidden />
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            title="Next rally  ]"
+            aria-label="Next rally"
+            onClick={() => seekToSpan(1)}
+          >
+            <SkipForward className="size-3.5" aria-hidden />
+          </Button>
+
+          <span aria-hidden className="mx-2 h-4 w-px bg-line" />
+
+          <Button
+            type="button"
+            size="sm"
+            variant={showOverlay ? "active" : "secondary"}
+            aria-pressed={showOverlay}
+            title="Ball overlay  O"
+            onClick={() => setShowOverlay(!showOverlay)}
+          >
+            <Crosshair className="size-3" aria-hidden />
+            Overlay
+          </Button>
+        </div>
+      )}
 
       {/* The strip. Counts, never a rate. */}
       <div className="grid grid-cols-2 gap-4 border-t border-line bg-surface-1 px-4 py-3 sm:grid-cols-4">

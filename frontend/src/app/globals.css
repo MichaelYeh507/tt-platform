@@ -272,6 +272,151 @@ body {
 }
 
 /* ---------------------------------------------------------------------------
+   The material layer. Added 2026-08-15 after the MagicPath pass.
+
+   The measured gap against the reference product was layers per surface: seven
+   against this repo's two, a fill and a hairline. Every layer below is
+   expressed against the existing token roles, so nothing here introduces a
+   second palette and both themes still swap by re-pointing seven variables.
+   Everything is tinted with the accent at low alpha rather than neutral grey,
+   which is what makes a stack of panels read as one material.
+
+   These classes are applied by the variants in `components/ui/card.tsx` and
+   never at a call site; that is what the primitive layer is for.
+   --------------------------------------------------------------------------- */
+
+/* Layers 1 translucency, 2 backdrop blur, 3 inset specular, 4 inner accent
+   glow, 5 accent tinted drop shadow. Layers 6 and 7 are the pseudo elements.
+   `--mat-bg` and `--mat-edge` are override points for the tinted tones, so a
+   caution card keeps its amber without a parallel class hierarchy. */
+.mat-panel {
+  position: relative;
+  border: 0;
+  background: var(--mat-bg, color-mix(in oklab, var(--surface-1) 82%, transparent));
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  /* Required beside any backdrop-filter or it janks during scroll. */
+  transform: translateZ(0);
+  backface-visibility: hidden;
+  box-shadow:
+    inset 0 1px 0 0 var(--edge),
+    inset 0 0 24px -10px color-mix(in oklab, var(--accent) 45%, transparent),
+    0 8px 28px -10px color-mix(in oklab, var(--accent) 12%, rgb(0 0 0 / 0.5)),
+    0 2px 6px -2px rgb(0 0 0 / 0.25);
+}
+
+/* Layer 6, the top sheen. A surface lit from above rather than filled. */
+.mat-panel::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 55% 0;
+  border-radius: inherit;
+  background: linear-gradient(
+    to bottom,
+    color-mix(in oklab, var(--ink) 5%, transparent),
+    transparent
+  );
+  pointer-events: none;
+}
+
+/* Layer 7, a gradient hairline at 0.5px rather than a flat 1px border.
+   padding + mask-composite is the one trick that carries most of the effect:
+   the background paints the whole box, the mask subtracts the content box, and
+   what survives is a half pixel edge that can hold a gradient. */
+.mat-panel::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 0.5px;
+  background: linear-gradient(
+    155deg,
+    var(--mat-edge, color-mix(in oklab, var(--accent) 50%, transparent)),
+    color-mix(in oklab, var(--line-strong) 80%, transparent) 38%,
+    var(--line)
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+/* The gated variant keeps every layer and spends no accent on its edge. A
+   gated card must not look broken, and it must not look measured either: the
+   accent is spent on measurement and on nothing else. */
+.mat-panel--gated {
+  --mat-edge: color-mix(in oklab, var(--line-strong) 95%, transparent);
+  box-shadow:
+    inset 0 1px 0 0 var(--edge),
+    0 8px 28px -12px rgb(0 0 0 / 0.45);
+}
+
+/* Edge tints for the semantic tones, replacing the flat border-*/40 borders. */
+.mat-edge-caution { --mat-edge: color-mix(in oklab, var(--caution) 60%, transparent); }
+.mat-edge-alarm   { --mat-edge: color-mix(in oklab, var(--alarm) 60%, transparent); }
+.mat-edge-accent  { --mat-edge: color-mix(in oklab, var(--accent) 70%, transparent); }
+
+.mat-panel--hover:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    inset 0 1px 0 0 var(--edge),
+    inset 0 0 28px -8px color-mix(in oklab, var(--accent) 55%, transparent),
+    0 14px 36px -12px color-mix(in oklab, var(--accent) 18%, rgb(0 0 0 / 0.55)),
+    0 3px 8px -2px rgb(0 0 0 / 0.3);
+}
+
+/* The value well. A recessed region the number sits in, so a card reads as an
+   instrument with a readout. Every claim state gets one, which is what gives a
+   gated card the same mass as a measured one. */
+.mat-well {
+  position: relative;
+  background: color-mix(in oklab, var(--surface-0) 55%, transparent);
+  box-shadow:
+    inset 0 1px 3px rgb(0 0 0 / 0.28),
+    inset 0 0 0 0.5px color-mix(in oklab, var(--line) 90%, transparent);
+}
+
+/* A gated well is hatched. It reads as reserved rather than as empty, and it
+   is a texture rather than a colour so it costs no role from the palette. */
+.mat-hatch::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background-image: repeating-linear-gradient(
+    135deg,
+    color-mix(in oklab, var(--line-strong) 60%, transparent) 0 1px,
+    transparent 1px 8px
+  );
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+/* An ambient source parked off a corner, so a page looks lit rather than
+   filled. The cheapest of the techniques worth taking. */
+.mat-ambient {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(72px);
+  pointer-events: none;
+}
+
+/* The segmented gauge under a gated count. Ticks rather than a bar: a filled
+   bar invites reading the fraction as a rate, and this is a count of labels. */
+.mat-ticks {
+  background-image: repeating-linear-gradient(
+    to right,
+    var(--line-strong) 0 2px,
+    transparent 2px 7px
+  );
+}
+
+/* ---------------------------------------------------------------------------
    Video overlay tokens.
 
    The ball marker has to read against a green table, a blue floor and a white

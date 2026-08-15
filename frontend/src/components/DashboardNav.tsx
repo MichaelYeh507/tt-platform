@@ -31,12 +31,22 @@ type Item = {
   ready?: boolean;
 };
 
-const ITEMS: Item[] = [
-  { href: "/dashboard/evidence", label: "Evidence", icon: Scale, ready: true },
-  { href: "/dashboard/label", label: "Label", icon: ClipboardList, ready: true },
+/**
+ * Two groups, in this order deliberately. The first is what a coach came for;
+ * the second is the workbench that produces it. The old order led with
+ * Evidence and Label, which is the pipeline's view of itself, and it is most
+ * of why the product read as a developer tool: the sidebar was speaking the
+ * builder's language before the viewer's.
+ */
+const COACH_ITEMS: Item[] = [
   { href: "/dashboard/matches", label: "Matches", icon: ListVideo, ready: true },
   { href: "/dashboard/players", label: "Players", ready: true, icon: Users },
   { href: "/dashboard/compare", label: "Compare", ready: true, icon: Columns2 },
+];
+
+const WORKBENCH_ITEMS: Item[] = [
+  { href: "/dashboard/evidence", label: "Evidence", icon: Scale, ready: true },
+  { href: "/dashboard/label", label: "Label", icon: ClipboardList, ready: true },
   { href: "/dashboard/jobs", label: "Jobs", ready: true, icon: BarChart3 },
   { href: "/dashboard/settings", label: "Settings", ready: true, icon: Settings },
 ];
@@ -48,14 +58,24 @@ export function DashboardNav() {
     <header className="sticky top-0 z-40 border-b border-line bg-surface-0/80 backdrop-blur-md /80">
       <div className="mx-auto flex h-14 max-w-7xl items-center gap-1 px-4 sm:px-6">
         <Link
-          href="/dashboard/evidence"
+          href="/dashboard/matches"
           className="mr-3 shrink-0 font-mono text-sm font-semibold tracking-tight"
         >
           tt<span className="text-ink-faint">-</span>platform
         </Link>
 
         <nav className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto">
-          {ITEMS.map(({ href, label, icon: Icon, ready }) => {
+          {[...COACH_ITEMS, null, ...WORKBENCH_ITEMS].map((item) => {
+            if (item === null) {
+              return (
+                <span
+                  key="divider"
+                  aria-hidden
+                  className="mx-1.5 h-4 w-px shrink-0 bg-line"
+                />
+              );
+            }
+            const { href, label, icon: Icon, ready } = item;
             const active = pathname === href || pathname.startsWith(`${href}/`);
 
             if (!ready) {

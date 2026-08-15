@@ -36,6 +36,49 @@ import {
   type Claim,
 } from "@/lib/claim";
 
+/**
+ * The three states, declared rather than inferred. Cheap, and it removes the
+ * only reason a reader would think a gated card is a failure.
+ */
+function StateLegend() {
+  const items = [
+    {
+      key: "Measured",
+      dot: "bg-accent shadow-[0_0_8px_var(--accent)]",
+      note: "a denominator, an interval, and the method that produced it",
+    },
+    {
+      key: "Gated",
+      dot: "bg-ink-faint",
+      note: "no estimate. The count of labels standing between here and one",
+    },
+    {
+      key: "No interval",
+      dot: "bg-line-strong",
+      note: "too few observations for an interval to exist at any confidence",
+    },
+  ];
+  return (
+    <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-2">
+      {items.map((item) => (
+        <span
+          key={item.key}
+          className="inline-flex items-center gap-2 text-[11px]"
+        >
+          <span
+            className={`size-1.5 shrink-0 rounded-full ${item.dot}`}
+            aria-hidden
+          />
+          <span className="font-medium uppercase tracking-[0.1em] text-ink-muted">
+            {item.key}
+          </span>
+          <span className="text-ink-faint">{item.note}</span>
+        </span>
+      ))}
+    </div>
+  );
+}
+
 function Section({
   title,
   lead,
@@ -208,12 +251,25 @@ export default function EvidencePage() {
   const gatedRows = all.filter((c) => c.kind === "gated").length;
 
   return (
-    <PageShell>
+    <PageShell className="relative">
+      {/* Ambient sources parked off the corners, so the page reads as lit
+          rather than filled. Decorative only. */}
+      <div
+        className="mat-ambient -left-40 -top-56 size-[36rem] bg-accent/12"
+        aria-hidden
+      />
+      <div
+        className="mat-ambient -right-56 top-[28rem] size-[30rem] bg-accent/8"
+        aria-hidden
+      />
+
       <SectionHeading
         level="h1"
         title="Evidence"
         note="Every number this system holds, with the denominator it was computed over and the interval around it. A metric whose evidence has not reached its seeded threshold is shown gated rather than estimated, and the threshold was seeded before any result was seen."
       />
+
+      <StateLegend />
 
       {/* The shape of the page, as counts. A gated card is not a hole in this
           table, it is one of the three things a row can be, and saying how many
@@ -223,7 +279,7 @@ export default function EvidencePage() {
         pad="lg"
         className="mt-6 grid grid-cols-2 gap-6 sm:grid-cols-4"
       >
-        <Stat label="Measured" value={measuredCount} emphasis="lead" />
+        <Stat label="Measured" value={measuredCount} emphasis="lead" tone="accent" />
         <Stat label="Gated" value={gatedRows} emphasis="lead" />
         <Stat label="No interval" value={noIntervalCount} emphasis="lead" />
         <Stat
