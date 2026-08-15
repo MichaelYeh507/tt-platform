@@ -741,11 +741,18 @@ elevation scale, and `Card`/`Button`/`Badge`/`Stat` primitives come first,
 because they are the surface any generated design lands on. Then dark by default,
 re-validating the chart ramp against the new surface. Then the video page as hero
 with the overlay and bounce markers. Then motion, then a sweep of the remaining
-pages. An external design tool will be used for the visual direction, and its
-output is expected to be mockups to port rather than an app to adopt: Next 16
-makes `params` a Promise, Tailwind v4 here is CSS first with no
-`tailwind.config.js`, and generated dashboards arrive full of invented metrics
-that hard rule 2 bans by name.
+pages. **The design tool is `open-design.ai`, chosen 2026-08-14**: local first,
+Apache-2.0, and it drives the coding agent already running here rather than
+generating in a cloud, writing real runnable files straight into the project
+directory. So the usual portability worry is smaller than expected, since the
+agent can read `frontend/AGENTS.md` and the bundled Next docs. **The risk inverts
+instead: it writes into this repo directly**, so it must be pointed at
+`CLAUDE.md` for the hard rules, told that `Claim.tsx`, `lib/claim.ts` and
+`components/charts/` are off limits, and told to extend the tokens in
+`app/globals.css` rather than install a second design system. Generated
+dashboards otherwise arrive carrying shot quality, similarity and win
+probability, all banned by hard rule 2. The brief to give it is at the end of
+`docs/NEXT-SESSION.md`.
 
 **The guard for the design pass**: `Claim.tsx` and `lib/claim.ts` keep their
 logic and only their classNames change. If a claim test fails during a styling

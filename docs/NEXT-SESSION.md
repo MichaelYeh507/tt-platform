@@ -156,15 +156,23 @@ detections carry `x_px` and `y_px` per frame on 1920x1080 footage, frame indices
 1 to 29,999. Drive it from `video.currentTime * fps -> frame -> detection`. Where
 a frame has no detection, draw nothing: do not interpolate something plausible.
 
-**An external design tool is being chosen by the owner for the visual
-direction.** Expect mockups to port rather than an app to adopt. Three
-mismatches to plan for: Next 16 makes `params` a Promise while most tools emit
-14/15 idiom; Tailwind v4 here is CSS first with `@theme inline` and **no
-`tailwind.config.js`**, while generated code assumes v3 plus a `shadcn init` this
-repo does not have; and generated dashboards arrive full of invented metrics,
-which here means shot quality, similarity and win probability that hard rule 2
-bans by name. A design brief encoding the real data shapes was offered and is not
-yet written.
+**The design tool is `open-design.ai`, chosen 2026-08-14.** It is local first and
+Apache-2.0, and **drives the coding agent already running here rather than
+generating in a cloud**, writing real runnable files straight into the project
+directory. So the usual worry, unportable output against Next 16 and Tailwind v4,
+matters less: the agent can read `frontend/AGENTS.md` and
+`node_modules/next/dist/docs/`.
+
+**The risk inverts instead: it writes into this repo directly.** Three guards.
+
+  1. Point it at `CLAUDE.md`. Generated dashboards otherwise arrive carrying
+     shot quality, similarity and win probability, all banned by hard rule 2.
+  2. `components/Claim.tsx`, `lib/claim.ts` and `components/charts/` are off
+     limits to it. Their logic is the product; only classNames may change.
+  3. It advertises "152+ design systems". Tell it to extend the tokens already in
+     `app/globals.css` rather than installing a second system beside them.
+
+The design brief to give it is at the end of this file.
 
 **The guard.** `Claim.tsx` and `lib/claim.ts` keep their logic and only their
 classNames change. Every metric card needs four slots: value, n as `93 / 200`,
@@ -325,3 +333,83 @@ message plus the staging command and I run the commit myself. Raise rather than
 silently do, and push back on weak reasoning: several confident calls in this
 project were wrong and were caught by measuring rather than by reasoning,
 including two in the Phase 4 write up that had to be withdrawn the same day.
+
+
+---
+
+## DESIGN BRIEF, to paste into open-design.ai
+
+Copy from here down.
+
+---
+
+**Product.** A table tennis broadcast analysis platform for coaches and analysts.
+Ball trajectories, 3D reconstruction, rally structure, bounce placement. The
+differentiator is not feature count: it is that **every number on screen carries
+the denominator it was computed over**, and anything not yet measurable says so
+rather than being hidden.
+
+**Look.** Dark by default, cinematic, high production value. The footage is the
+hero. This should feel like a professional analysis instrument that a broadcast
+team would use, not a generic admin dashboard and not a restrained data tool. Use
+depth, motion and a committed accent colour. Numbers should feel authoritative.
+
+**Stack, which already exists and must be extended rather than replaced.**
+Next.js 16 App Router, React 19, TypeScript, Tailwind v4 **CSS first with
+`@theme inline` in `app/globals.css` and no `tailwind.config.js`**, Radix
+primitives, `cva` + `clsx` + `tailwind-merge`, lucide icons, next-themes with the
+class strategy, Recharts, three.js via `@react-three/fiber`, framer-motion. All
+installed. There is no `components.json`, so do not run a `shadcn init`.
+
+**What to design, in priority order.**
+
+1. **The match page**, `/dashboard/matches/[id]`. This is the main attraction and
+   the weakest page today. Full bleed video as the hero, a **ball tracking
+   overlay drawn on the footage**, bounce markers, a live readout strip that
+   updates with playback, and a rally timeline beneath. There are 80,936 real
+   per frame ball positions to drive the overlay.
+2. **The evidence page**, `/dashboard/evidence`. Every number in the system with
+   its denominator and interval. The hard part: make a **gated** card, one that
+   says "0 of 150 labels", look deliberate and premium rather than like an empty
+   state. If gated cards look like the best thing on the page, the product's
+   whole argument lands.
+3. **The analytics page**, distributions and a bounce heatmap drawn on a table
+   shaped grid.
+4. **The shell**: nav, elevation model, dark ground.
+
+**The card contract. Every metric card has four slots and they are never
+optional:** the value, `n` written as `93 / 200`, the confidence interval, and
+the interval method label. Design three visually distinct states:
+
+  measured      a real number, e.g. 46.5%  ·  93 / 200  ·  39.7% to 53.4%
+                ·  95% Wilson
+  gated         no value at all. Shows "0 of 150 labels" and a one line reason.
+                This is a first class state, not an error.
+  unvalidated   a value with no ground truth behind it. Amber. Must not look
+                like the gated state.
+
+**Real numbers to design against, so nothing is invented:**
+
+  rally boundary recall        0.465   93 / 200    [0.397, 0.534]  95% Wilson
+  rally boundary precision     0.195   93 / 476    [0.162, 0.233]  95% Wilson
+  median boundary offset       +12.0 frames  n = 93  [8, 15]  order statistic
+  bounce placement accuracy    GATED   0 of 150 labels
+  stroke side accuracy         GATED   0 of 200 labels
+  ball detection rate          GATED   0 of 500 labels
+  242 rallies · 136 bounces on the table, 31 excluded off table
+  4 matches · 45 jobs, 5 failed · 6.19 hours of wall clock
+
+**Note the median is in FRAMES, not a percentage.** A card that renders +12.0 as
+1200% is the single worst failure available here.
+
+**Banned, absolutely.** Do not invent or display: shot quality scores, technique
+efficiency, player similarity, matchup recommendations, win probability, form
+ratings, or any composite index. Do not display any rate without its
+denominator. Do not fill empty space with plausible looking metrics. If a panel
+has no data, design the empty state rather than inventing content for it.
+
+**Also true and worth designing around:** there are no player names in this
+corpus, so the players page is legitimately empty and needs an empty state that
+reads as deliberate. 22.6 percent of reconstructed 3D points fall below the floor
+and the trajectory viewer draws them rather than hiding them, so it needs a
+visual language for "this is wrong and we are showing you".
