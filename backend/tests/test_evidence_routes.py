@@ -244,6 +244,105 @@ def test_a_metric_with_no_seeded_gate_passes_through_measured(
     assert row["denominator"] == 14
 
 
+def test_a_row_with_no_interval_does_not_500_and_publishes_no_estimate(
+    api, viewer, conn, frame_set
+):
+    """The defect this branch exists for, and it was a 500 on real data.
+
+    Four rows in the production table have null bounds because no rank bounds a
+    median at 95 percent below n = 6. `MeasuredClaimOut.ci_low` is non optional,
+    so serialising one raised ValidationError and the route answered 500. Every
+    fixture written before this had an interval, so the suite stayed green.
+    """
+    write_eval_run(
+        conn, frame_set,
+        metric="rally_boundary_median_offset_frames",
+        stratum="source=03,kind=start",
+        numerator=None, denominator=1, point_est=-18.0,
+        ci_low=None, ci_high=None, ci_method="order_statistic",
+        config='{"unit": "frames"}',
+    )
+
+    response = api.get("/evidence/claims", headers=viewer["auth"])
+    assert response.status_code == 200, response.text
+
+    row = next(
+        c for c in response.json()
+        if c["metric"] == "rally_boundary_median_offset_frames"
+    )
+    assert row["kind"] == "no_interval"
+    assert row["n"] == 1
+    # The estimate is not published. A median of one observation with nothing
+    # around it is the trap the null bounds exist to avoid, one step later.
+    assert "point_est" not in row
+    assert "ci_low" not in row
+    assert row["rationale"] == "no order statistic interval exists at n = 1"
+
+
+def test_a_small_stratum_that_does_have_an_interval_is_kept(
+    api, viewer, conn, frame_set
+):
+    """Decided 2026-08-14: the interval does the work, not a new threshold.
+
+    n = 14 with bounds of -29 and +21 satisfies the rule as written, a
+    denominator and an order statistic interval, both rendered. Seeding a
+    threshold for the median after the numbers were read is what hard rule 3
+    forbids, so the wide interval is the disclosure.
+    """
+    write_eval_run(
+        conn, frame_set,
+        metric="rally_boundary_median_offset_frames",
+        stratum="source=01,kind=start",
+        numerator=None, denominator=14, point_est=12.0,
+        ci_low=-29, ci_high=21, ci_method="order_statistic",
+        config='{"unit": "frames"}',
+    )
+
+    body = api.get("/evidence/claims", headers=viewer["auth"]).json()
+    row = next(
+        c for c in body
+        if c["metric"] == "rally_boundary_median_offset_frames"
+    )
+    assert row["kind"] == "measured"
+    assert row["denominator"] == 14
+    assert (row["ci_low"], row["ci_high"]) == (-29.0, 21.0)
+
+
+def test_the_headline_carries_every_pooled_number_not_only_the_seeded_gates(
+    api, viewer, conn, frame_set
+):
+    """The median is one of Phase 4's three published numbers and has no gate.
+
+    Driving the headline off `claim_gates` alone dropped it, because the five
+    seeded gates are all proportions and a median is not a rate. Found by
+    reading the real table; no fixture would have shown it.
+    """
+    write_eval_run(conn, frame_set)
+    write_eval_run(
+        conn, frame_set,
+        metric="rally_boundary_median_offset_frames",
+        numerator=None, denominator=93, point_est=12.0,
+        ci_low=8, ci_high=15, ci_method="order_statistic",
+        config='{"unit": "frames"}',
+    )
+
+    body = api.get("/evidence/headline", headers=viewer["auth"]).json()
+    metrics = {c["metric"] for c in body}
+
+    assert "rally_boundary_median_offset_frames" in metrics
+    # The gates with nothing behind them still appear.
+    assert {"bounce_placement_rate", "stroke_side_accuracy",
+            "ball_detection_rate"} <= metrics
+
+    median = next(
+        c for c in body
+        if c["metric"] == "rally_boundary_median_offset_frames"
+    )
+    assert median["kind"] == "measured"
+    assert median["unit"] == "frames"
+    assert median["ci_method"] == "order_statistic"
+
+
 def test_a_row_with_no_unit_in_config_is_not_assumed_to_be_a_proportion(
     api, viewer, conn, frame_set
 ):

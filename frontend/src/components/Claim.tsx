@@ -24,6 +24,7 @@ import {
   type Claim,
   type GatedClaim,
   type MeasuredClaim,
+  type NoIntervalClaim,
 } from "@/lib/claim";
 import { cn } from "@/lib/cn";
 
@@ -158,10 +159,42 @@ function Gated({ claim }: { claim: GatedClaim }) {
   );
 }
 
-export function ClaimCard({ claim }: { claim: Claim }) {
-  return claim.kind === "measured" ? (
-    <Measured claim={claim} />
-  ) : (
-    <Gated claim={claim} />
+function NoInterval({ claim }: { claim: NoIntervalClaim }) {
+  return (
+    <Shell className="border-dashed">
+      <div className="flex items-baseline justify-between gap-3">
+        <h3 className="text-sm font-medium text-zinc-600 dark:text-zinc-400">
+          {humanize(claim.metric)}
+        </h3>
+        {claim.stratum && (
+          <span className="rounded-md bg-zinc-100 px-2 py-0.5 font-mono text-[11px] text-zinc-600 dark:bg-zinc-900 dark:text-zinc-400">
+            {claim.stratum}
+          </span>
+        )}
+      </div>
+
+      {/* n stands where the estimate would be, because n is what there is. */}
+      <div className="flex items-baseline gap-2">
+        <span className="font-mono text-4xl tracking-tight tabular-nums text-zinc-400 dark:text-zinc-600">
+          n = {claim.n}
+        </span>
+      </div>
+
+      <p className="inline-flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400">
+        <Ruler className="size-3 shrink-0" aria-hidden />
+        {claim.rationale}
+      </p>
+    </Shell>
   );
+}
+
+export function ClaimCard({ claim }: { claim: Claim }) {
+  switch (claim.kind) {
+    case "measured":
+      return <Measured claim={claim} />;
+    case "gated":
+      return <Gated claim={claim} />;
+    case "no_interval":
+      return <NoInterval claim={claim} />;
+  }
 }

@@ -9,7 +9,11 @@
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { ClaimCard } from "./Claim";
-import type { GatedClaim, MeasuredClaim } from "@/lib/claim";
+import type {
+  GatedClaim,
+  MeasuredClaim,
+  NoIntervalClaim,
+} from "@/lib/claim";
 
 afterEach(cleanup);
 
@@ -80,6 +84,38 @@ describe("a measured card", () => {
   it("surfaces the censoring caveat the row carries", () => {
     const { container } = render(<ClaimCard claim={offset} />);
     expect(container.textContent).toContain("censored at the match tolerance");
+  });
+});
+
+describe("a card with no interval", () => {
+  const none: NoIntervalClaim = {
+    kind: "no_interval",
+    metric: "rally_boundary_median_offset_frames",
+    stratum: "source=03,kind=start",
+    n: 1,
+    unit: "frames",
+    ci_method: "order_statistic",
+    rationale: "no order statistic interval exists at n = 1",
+  };
+
+  it("shows n where the estimate would be", () => {
+    const { container } = render(<ClaimCard claim={none} />);
+    expect(container.textContent).toContain("n = 1");
+  });
+
+  it("publishes no point estimate, which is the whole point", () => {
+    const { container } = render(<ClaimCard claim={none} />);
+    // -18.0 is the real value of this row in the production table. A median of
+    // one observation with nothing around it must not reach a card.
+    expect(container.textContent).not.toContain("-18");
+    expect(container.textContent).not.toContain("%");
+  });
+
+  it("says why no interval exists", () => {
+    const { container } = render(<ClaimCard claim={none} />);
+    expect(container.textContent).toContain(
+      "no order statistic interval exists at n = 1",
+    );
   });
 });
 

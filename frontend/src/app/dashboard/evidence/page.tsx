@@ -81,7 +81,7 @@ function ClaimTable({ claims }: { claims: Claim[] }) {
                 {claim.stratum ?? "pooled"}
               </td>
 
-              {claim.kind === "measured" ? (
+              {claim.kind === "measured" && (
                 <>
                   <td className="px-4 py-2.5 text-right font-mono tabular-nums">
                     {formatPointEstimate(claim)}
@@ -96,10 +96,12 @@ function ClaimTable({ claims }: { claims: Claim[] }) {
                     {intervalLabel(claim)}
                   </td>
                 </>
-              ) : (
+              )}
+
+              {claim.kind === "gated" && (
                 <>
-                  {/* No value column, deliberately. An em dash or a zero here
-                      would read as a measurement of nothing. */}
+                  {/* No value column, deliberately. A dash or a zero here would
+                      read as a measurement of nothing. */}
                   <td className="px-4 py-2.5 text-right text-xs text-zinc-400 dark:text-zinc-600">
                     gated
                   </td>
@@ -111,6 +113,23 @@ function ClaimTable({ claims }: { claims: Claim[] }) {
                     colSpan={2}
                   >
                     needs {claim.need - claim.have} more
+                  </td>
+                </>
+              )}
+
+              {claim.kind === "no_interval" && (
+                <>
+                  <td className="px-4 py-2.5 text-right text-xs text-zinc-400 dark:text-zinc-600">
+                    no estimate
+                  </td>
+                  <td className="px-4 py-2.5 text-right font-mono text-xs tabular-nums text-zinc-500">
+                    n = {claim.n}
+                  </td>
+                  <td
+                    className="px-4 py-2.5 text-xs text-zinc-400 dark:text-zinc-600"
+                    colSpan={2}
+                  >
+                    {claim.rationale}
                   </td>
                 </>
               )}
@@ -181,6 +200,7 @@ export default function EvidencePage() {
   }
 
   const gatedCount = headline.filter((c) => c.kind === "gated").length;
+  const noIntervalCount = all.filter((c) => c.kind === "no_interval").length;
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6">
@@ -201,11 +221,11 @@ export default function EvidencePage() {
       )}
 
       <Section
-        title="Seeded gates"
+        title="Pooled"
         lead={
           gatedCount > 0
-            ? `${gatedCount} of ${headline.length} have no measurement behind them yet. That is the gate working, not a gap in the page.`
-            : undefined
+            ? `Every pooled number, plus every seeded gate with nothing behind it. ${gatedCount} of ${headline.length} are gated, which is the gate working rather than a gap in the page.`
+            : "Every pooled number this project holds."
         }
       >
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -217,7 +237,14 @@ export default function EvidencePage() {
 
       <Section
         title="Every row"
-        lead="Pooled rows lead their strata. A stratum below the gate carries its own count rather than the corpus total, so the number shown is how far that stratum is from being sayable."
+        lead={
+          "Pooled rows lead their strata. A stratum below the gate carries its "
+          + "own count rather than the corpus total, so the number shown is how "
+          + "far that stratum is from being sayable."
+          + (noIntervalCount > 0
+            ? ` ${noIntervalCount} rows are too small for an interval to exist at all and publish no estimate.`
+            : "")
+        }
       >
         {all.length > 0 ? (
           <ClaimTable claims={all} />

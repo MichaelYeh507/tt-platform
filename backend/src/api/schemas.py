@@ -234,6 +234,33 @@ class GatedClaimOut(BaseModel):
     rationale: str
 
 
-# The discriminated union. There is no third member and adding one is the thing
-# hard rule 1 forbids.
-ClaimOut = MeasuredClaimOut | GatedClaimOut
+class NoIntervalClaimOut(BaseModel):
+    """A row too small for an interval to exist, carrying n and no estimate.
+
+    `median.py` returns null bounds below n = 6 rather than filling them with
+    the min and the max, because "an interval that always exists is one that
+    stops meaning anything at the sizes where it matters most". This is that
+    decision surviving to the wire.
+
+    The floor is binomial arithmetic rather than a seeded threshold, so hard
+    rule 3 does not apply: no rank bounds a median at 95 percent below n = 6,
+    and that was true before Phase 4 ran.
+    """
+
+    kind: Literal["no_interval"] = "no_interval"
+    metric: str
+    stratum: Optional[str] = None
+    n: int
+    unit: str
+    ci_method: str
+    rationale: str
+
+
+# The discriminated union, on `kind`.
+#
+# Three members, and the third does not loosen hard rule 1. The rule is that no
+# rate ships without a denominator and an interval, or else ships gated;
+# `NoIntervalClaimOut` ships no rate at all, having no point estimate on it.
+# Before it existed, a row with null bounds failed response validation and the
+# route answered 500, which published nothing but explained nothing either.
+ClaimOut = MeasuredClaimOut | GatedClaimOut | NoIntervalClaimOut

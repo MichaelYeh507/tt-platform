@@ -96,7 +96,38 @@ export interface GatedClaim {
   rationale: string;
 }
 
-export type Claim = MeasuredClaim | GatedClaim;
+/**
+ * A row too small for an interval to exist, carrying n and no estimate.
+ *
+ * `median.py` returns null bounds below n = 6 rather than filling them with the
+ * min and the max, because "an interval that always exists is one that stops
+ * meaning anything at the sizes where it matters most". A point estimate with
+ * nothing around it is the same trap one step later, so there is no field here
+ * to put one in.
+ *
+ * The floor is binomial arithmetic and not a seeded threshold: no rank bounds a
+ * median at 95 percent below n = 6, which was true before Phase 4 ran. Four rows
+ * in the real table are this, two of them a median of a single observation.
+ */
+export interface NoIntervalClaim {
+  kind: "no_interval";
+  metric: string;
+  stratum: string | null;
+  n: number;
+  unit: string;
+  ci_method: string;
+  /** Why no interval exists, phrased for a reader rather than a log. */
+  rationale: string;
+}
+
+/**
+ * Three variants, and the third does not loosen hard rule 1.
+ *
+ * The rule is that no rate reaches a surface without a denominator and an
+ * interval, or else reaches it in the gated shape. `NoIntervalClaim` carries no
+ * rate at all. It removes a way to publish a number rather than adding one.
+ */
+export type Claim = MeasuredClaim | GatedClaim | NoIntervalClaim;
 
 /**
  * Thrown when a row arrives in a unit this module has no formatting rule for.

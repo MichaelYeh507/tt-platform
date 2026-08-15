@@ -99,7 +99,47 @@ class GatedClaim:
     kind: str = "gated"
 
 
-Claim = MeasuredClaim | GatedClaim
+@dataclass(frozen=True)
+class NoIntervalClaim:
+    """A row whose sample is too small for an interval to exist at all.
+
+    Carries `n` and no point estimate. That is the whole point: `median.py`
+    returns `low=None, high=None` below n = 6 rather than filling the bounds
+    with the min and the max, on the stated grounds that "an interval that
+    always exists is one that stops meaning anything at the sizes where it
+    matters most". A point estimate with nothing around it is the same trap one
+    step later, so it is not emitted.
+
+    **This is not a seeded threshold and hard rule 3 is not in play.** The floor
+    is binomial arithmetic: P(X < 1) for X ~ Binomial(n, 0.5) first falls at or
+    below 0.025 at n = 6, so no rank bounds the median below that. It was
+    written into `median.py` before Phase 4 ran and is not a number anyone chose
+    after seeing a result.
+
+    Four rows in the real database are this: n = 5, 4, 1 and 1, the last two
+    being a "median" of a single observation.
+    """
+
+    metric: str
+    stratum: Optional[str]
+    n: int
+    unit: str
+    ci_method: str
+    # Why no interval exists, in the same place a gated claim keeps its
+    # rationale, so a surface can render the two states with one layout.
+    rationale: str
+
+    kind: str = "no_interval"
+
+
+# Three variants, and the third is not a loosening of hard rule 1.
+#
+# The rule is that no rate ships without a denominator and an interval, or else
+# ships in the gated shape. `NoIntervalClaim` emits no rate at all: it has no
+# point estimate to quote. Adding it removes a way to publish a number rather
+# than adding one, and it was added because the alternative in the code as
+# written was a 500, which teaches a reader nothing.
+Claim = MeasuredClaim | GatedClaim | NoIntervalClaim
 
 
 def _row_to_measured(row) -> MeasuredClaim:
@@ -178,6 +218,24 @@ def claim_for_row(cur: psycopg.Cursor, row, gates: dict[str, Gate]) -> Claim:
     be seeding a threshold after seeing the number, which hard rule 3 forbids.
     """
     measured = _row_to_measured(row)
+
+    # Checked before the gate, because a row with no interval is not a claim
+    # under either branch: it has nothing to gate and nothing to publish. Four
+    # rows in the real database reach here, and before this existed they raised
+    # a ValidationError on the way out and the route answered 500.
+    if measured.ci_low is None or measured.ci_high is None:
+        return NoIntervalClaim(
+            metric=measured.metric,
+            stratum=measured.stratum,
+            n=measured.denominator,
+            unit=measured.unit,
+            ci_method=measured.ci_method,
+            rationale=(
+                f"no {measured.ci_method.replace('_', ' ')} interval exists at "
+                f"n = {measured.denominator}"
+            ),
+        )
+
     gate = gates.get(measured.metric)
     if gate is None:
         return measured
@@ -188,13 +246,25 @@ def claim_for_row(cur: psycopg.Cursor, row, gates: dict[str, Gate]) -> Claim:
 
 
 def pooled_claims(cur: psycopg.Cursor) -> list[Claim]:
-    """One claim per seeded gate, for the headline cards.
+    """Every pooled number this project has, plus every gate with none.
 
-    Every gate appears, including the three with no labels behind them at all.
+    Deliberately **not** driven by `claim_gates` alone. Doing that omitted
+    `rally_boundary_median_offset_frames`, which has no seeded gate because it
+    is not a rate and the five seeded gates are all proportions. The effect was
+    that one of Phase 4's three published numbers, the +12 frame median on
+    n = 93, was missing from the headline of the page whose whole job is to show
+    the project's numbers. Found 2026-08-14 by reading the real table rather
+    than the fixtures.
+
+    So the union of two things:
+
+      every pooled eval_runs row     what has been measured
+      every gate with no such row    what has been promised and not measured
+
     `bounce_placement_rate`, `stroke_side_accuracy` and `ball_detection_rate`
-    are gated by construction as of 2026-08-14, and they render as gated rather
-    than being left out: a surface that silently omits what it has not measured
-    is indistinguishable from one that never intended to measure it.
+    are the second kind as of 2026-08-14 and render as gated rather than being
+    left out. A surface that silently omits what it has not measured is
+    indistinguishable from one that never intended to measure it.
     """
     gates = load_gates(cur)
     cur.execute(
@@ -207,13 +277,14 @@ def pooled_claims(cur: psycopg.Cursor) -> list[Claim]:
     )
     rows = {row[0]: row for row in cur.fetchall()}
 
-    claims: list[Claim] = []
-    for metric in sorted(gates):
-        row = rows.get(metric)
-        claims.append(
-            claim_for_row(cur, row, gates) if row is not None
-            else gated_for(cur, gates[metric])
-        )
+    claims: list[Claim] = [
+        claim_for_row(cur, rows[metric], gates) for metric in sorted(rows)
+    ]
+    claims.extend(
+        gated_for(cur, gates[metric])
+        for metric in sorted(gates)
+        if metric not in rows
+    )
     return claims
 
 

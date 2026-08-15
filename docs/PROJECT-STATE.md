@@ -707,6 +707,38 @@ count, and this is the largest open question going into Phase 4.
 
 ## Decisions overruled, with their cost
 
+**A third claim shape exists, decided 2026-08-14, and it publishes less rather
+than more.** The evidence surface returns `measured`, `gated`, or `no_interval`.
+The third was added because `rally_boundary_median_offset_frames` has **four
+strata whose interval does not exist**: n = 5, 4, 1 and 1, the last two a median
+of a single observation. `median.py` returns null bounds there rather than
+filling them with the min and the max, on its own stated grounds that "an
+interval that always exists is one that stops meaning anything at the sizes
+where it matters most". Those rows now carry n and **no point estimate**.
+
+This does not loosen hard rule 1. The rule is that no rate ships without a
+denominator and an interval or else ships gated, and a `no_interval` row ships
+no rate at all. The floor is **n = 6**, which is binomial arithmetic rather than
+a seeded threshold: no rank bounds a median at 95 percent below it, and that was
+true before Phase 4 ran, so hard rule 3 is not engaged.
+
+**It was a 500 before this.** `MeasuredClaimOut.ci_low` is not optional, so
+serialising a null bound raised `ValidationError` and `/evidence/claims`
+answered 500 against the real table. Every fixture written before the fix
+carried an interval, so the suite was green throughout. Found by running the
+service against the production database rather than by reading the tests, which
+is the sixth instance of the defect class the handoff names: nothing executes
+the thing.
+
+**Two smaller decisions taken with it.** Small strata that *do* have an interval
+are kept, for example n = 14 at +12 frames with bounds of -29 and +21: they
+satisfy the rule as written and the interval is the disclosure, where seeding a
+threshold for the median after reading the numbers is what hard rule 3 forbids.
+And the headline is now driven by every pooled row plus every gate with no row,
+not by `claim_gates` alone. Driving it off the gate list had dropped the +12
+frame median on n = 93, one of Phase 4's three published numbers, from the
+headline of the page that exists to show the project's numbers.
+
 **Phase 5's exit condition is restated, decided 2026-08-14.** Spec section 13
 asks that **a stranger** load a match and see gated analytics. That cannot hold
 as written. `0002_rls.sql` gives `eval_runs`, `claim_gates`, `frame_sets` and
