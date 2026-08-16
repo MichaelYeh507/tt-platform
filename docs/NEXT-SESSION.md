@@ -7,7 +7,62 @@ document in this repo.
 Rewritten 2026-08-14 when Phase 4 closed and the README was written. The version
 it replaces described a world with an empty `eval_runs` and no harness.
 
-**Superseded again 2026-08-15 night; read this block first.** Poses ship end
+**Superseded again 2026-08-16; read this block first, the night block below
+it second.** A long session closed four threads:
+
+- **The detector swap question is answered: no swap.** b2 and wasb were
+  measured under the identical seeded protocol over the same 1,485 frames
+  (b2 88.35, wasb 86.60, b0 87.88, intervals overlapping). `eval_runs`
+  holds **66 rows**; the candidate rows sit under `model=` strata so the
+  headline stays the shipped detector's. A post hoc tail observation
+  (wasb has the least mass beyond 20 px) is recorded and deliberately not
+  acted on.
+- **The 3D illustrative mode went through four shapes and is paused by the
+  owner.** Quadratic fits sagged (median z 0.299 m against a 0.76 m
+  table), ballistic heights soared (167 bounces over 242 rallies leave
+  spans crossing unseen racket hits), the 3D flat trace inherited uplift's
+  horizontal error, and the final form runs the competitor's own pipeline
+  on our data: the 2D track, their verbatim 80 px deletion (disclosed),
+  the pipeline's real calibration homography (now served on ball-track),
+  splined with decorative capped arcs, gated to rally spans and the
+  overlay toggle. Still judged inaccurate; the residual is the input
+  data. Next levers if resumed: bounce labels (0 of 150) or measuring the
+  per-video homographies against their annotated keypoints. Everything
+  stays behind the off-by-default toggle with watermark and legend.
+- **The match page is ported: V3 Stage and Rail** (the owner's pick; the
+  port started as V2 off the documented lean and was corrected, so a
+  lean is not a pick). Title plate floats on the footage, transport and
+  readouts merged onto one glass console, the rail carries counts, a
+  basis-labeled duration strip (`gap-px`, because 129 rallies of `gap-1`
+  rendered zero-width bars), the real bounce map, and two REAL ClaimCards
+  from /evidence/headline. The reconstruction section is collapsed by
+  default by owner decision. Also shipped: opt-in auto-advance chip, the
+  playhead ball driven from the video clock at display rate, skeletons
+  filtered to the two largest figures with "2 drawn of N found"
+  disclosure, the overlay toggle lifted to the page, and the overlay
+  explainer folded into a details disclosure.
+- **The homepage is a cinematic hero.** Generated arena loop
+  (`frontend/public/hero-loop.mp4`, 0.9 MB, provenance in PROJECT-STATE:
+  Higgsfield Seedance 2.5 free generation, re-encoded HEVC to H.264 and
+  ping-ponged), Bebas Neue as `--font-display` for the wordmark (the mono
+  stays the voice of measured values), title-card copy only, matches
+  before the demoted claims strip. **4 free Higgsfield generations remain
+  on the owner's account and expire about 24h from 2026-08-16 08:00; the
+  staged prompt is in the site's composer.**
+
+Tests **968 backend, 157 frontend**, each run alone. New traps paid for:
+**two uvicorns were found racing on :8000** (one system-interpreter; kill
+both, relaunch from the venv, verify by HTTP); **fast refresh can silently
+miss a class change**, so hard-reload before believing a style fix landed;
+and **the suite cannot see layout collapse**, the zero-width duration bars
+were found only by driving the rendered page (the Chrome extension can now
+do this signed in). Open next: the stroke plus bounce **labeling tool
+design** (raise before building), **Phase 6 publish** (the demo GIF is
+newly unblocked by the match page), the homography check, and the parked
+owner decisions (nav wordmark font, bounded rejection, repo rename,
+Higgsfield generations).
+
+**Superseded again 2026-08-15 night; read this block second.** Poses ship end
 to end: engine, migration 0006 (applied to main), worker handler, a full run
 over all produced rally spans (**finished: 242 of 242 succeeded, 0 failed,
 133,992 pose rows, worker stopped**), the `pose-track`

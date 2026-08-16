@@ -233,11 +233,17 @@ measurement; this one gated nothing.
 **A fourth metric was added on 2026-08-15, outside the phase order.**
 `ball_detection_rate` is **0.879** [0.861, 0.894] on **1305 / 1485** annotated
 frames, at a 5 px tolerance which is about one ball diameter, measured against
-TTHQ's own ball annotations on holdout videos 01, 03 and 10. `eval_runs` holds
-58 rows. **Its tolerance was fixed after the ladder of candidate tolerances had
-been computed**, which is the wrong order; the row carries every tolerance in
-its config and a flag saying so, and 5 px is not the flattering choice. Read the
-section in `PROJECT-STATE.md` before quoting it.
+TTHQ's own ball annotations on holdout videos 01, 03 and 10. **Its tolerance
+was fixed after the ladder of candidate tolerances had been computed**, which
+is the wrong order; the row carries every tolerance in its config and a flag
+saying so, and 5 px is not the flattering choice. Read the section in
+`PROJECT-STATE.md` before quoting it.
+
+`eval_runs` holds **66 rows** since 2026-08-16: `segformerpp_b2` and `wasb`
+were measured under the identical seeded protocol (88.35 and 86.60 percent
+against b0's 87.88, intervals overlapping, so **no swap**) and their rows sit
+under `model=` strata so the stratum-null headline stays the shipped
+detector's. Do not quote a candidate row as the product's rate.
 
 Phase 0.5 was inserted deliberately: reproduction fidelity was the cheapest
 number on the board, needing no labeling and no database, so it went ahead of
@@ -284,10 +290,10 @@ Write tests alongside the code that produces numbers, not afterward.
 10. Stroke classifier including the facing-away left/right swap
 11. Routes, auth, RLS
 
-The original target was 60 to 80. **965 backend and 120 frontend as of
-2026-08-15 night**, after the pose pipeline shipped end to end and the 3D
-scene gained contact segmentation; 940 after the pose engine alone, 931
-earlier that day,
+The original target was 60 to 80. **968 backend and 157 frontend as of
+2026-08-16**, after the candidate detector measurement, the V3 match page
+port and the illustrative trace work; 965 and 120 the night before when
+the pose pipeline shipped end to end, 940 after the pose engine alone,
 904 and 30 at the Phase 5 close, 840 at the Phase 4 close
 and 412 at the Phase 2a close, and the target is
 retired rather than restated: it was a floor for "enough tests exist", and items
