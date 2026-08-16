@@ -30,6 +30,7 @@ import { ArrowRight, ClipboardList, ListVideo, Scale } from "lucide-react";
 
 import { DashboardNav } from "@/components/DashboardNav";
 import { ClaimCard } from "@/components/Claim";
+import { HeroStage } from "@/components/HeroStage";
 import {
   AmbientBackdrop,
   Button,
@@ -111,33 +112,17 @@ export default function Home() {
     <>
       <DashboardNav />
 
-      {/* The hero: full bleed, cinematic, the footage's stage as the ground.
-          The video is decorative (aria-hidden, muted, no controls) and its
-          poster is the committed arena still, so nothing here depends on the
-          loop existing. Dark theme only, like the ambient backdrop: the
-          light theme keeps the plain ground rather than a dark video slab. */}
-      <section className="relative flex min-h-[85vh] w-full items-start justify-center overflow-hidden">
-        <div aria-hidden className="absolute inset-0 hidden dark:block">
-          <video
-            className="size-full object-cover"
-            autoPlay
-            muted
-            loop
-            playsInline
-            poster="/ambient-arena.webp"
-          >
-            <source src="/hero-loop.mp4" type="video/mp4" />
-          </video>
-          {/* A light scrim: just enough for the copy up top, and the bottom
-              fades to the page ground so the hero hands over rather than
-              ending. The footage is the hero; the scrim must not win. */}
-          <div className="absolute inset-0 bg-gradient-to-b from-black/45 via-transparent to-surface-0" />
-        </div>
-
+      {/* The hero: full bleed, cinematic, the footage's stage as the ground,
+          and since 2026-08-16 a stage that answers the pointer: the arena
+          drifts against the cursor, the plate drifts with it, and a
+          spotlight sweeps between them. HeroStage owns the layers and
+          disengages under reduced motion; at rest it is the old static
+          hero. */}
+      <HeroStage>
         {/* Copy in the upper third, under the spotlight; the lower half of
             the frame stays clear so the table and the arena floor get the
             screen. */}
-        <div className="relative z-10 mx-auto max-w-3xl px-6 pb-40 pt-20 text-center sm:pt-24">
+        <div className="mx-auto max-w-3xl px-6 pb-40 pt-20 text-center sm:pt-24">
           {/* The broadcast package: slug kicker, condensed display wordmark,
               Geist for the copy. The mono stays the voice of measured values
               and does not speak at display size. */}
@@ -163,7 +148,7 @@ export default function Home() {
             </div>
           )}
         </div>
-      </section>
+      </HeroStage>
 
       <PageShell className="relative">
         <AmbientBackdrop strength="dim" />
