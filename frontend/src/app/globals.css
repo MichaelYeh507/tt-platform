@@ -387,6 +387,35 @@ body {
   text-transform: uppercase;
 }
 
+/* The roster portrait treatment. The headshot is hotlinked from its host
+   and graded here, in the viewer's compositor: a stored edited copy would be
+   a redistributed derivative of the host's asset and is banned; a
+   render-time grade is not a copy. Partial grayscale pulls the assorted kit
+   colours toward the house palette, and the mask settles the cutout's feet
+   into the card. */
+.cul-portrait {
+  filter: grayscale(40%) contrast(1.06) brightness(0.94);
+  -webkit-mask-image: linear-gradient(to bottom, #000 82%, transparent);
+  mask-image: linear-gradient(to bottom, #000 82%, transparent);
+}
+
+/* The ground a portrait stands on: the accent as a top-lit halo over the
+   panel surface, so every portrait shares one lighting regardless of the
+   source photo's white point. */
+.cul-portrait-ground {
+  background:
+    radial-gradient(
+      110% 85% at 50% 12%,
+      color-mix(in oklab, var(--accent) 18%, transparent),
+      transparent 62%
+    ),
+    linear-gradient(
+      to bottom,
+      color-mix(in oklab, var(--surface-2) 90%, transparent),
+      var(--surface-1)
+    );
+}
+
 /* The net line motif: a dashed hairline for timeline rails. */
 .cul-netline {
   background-image: repeating-linear-gradient(

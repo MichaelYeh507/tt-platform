@@ -246,10 +246,17 @@ class GatedClaimOut(BaseModel):
 class MatchOut(BaseModel):
     """One broadcast, with what the pipeline produced inside it.
 
-    `event_name`, `played_on` and both player references are null across the
-    corpus and that is deliberate. TTHQ publishes video ids rather than
-    fixtures, so a card here says what is known and leaves the rest empty
-    instead of furnishing a plausible looking scoreboard.
+    `played_on` and both player references are null across the corpus and that
+    is deliberate. TTHQ publishes video ids rather than fixtures, so a card
+    here says what is known and leaves the rest empty instead of furnishing a
+    plausible looking scoreboard. Title, event and the players named in the
+    title were derived from the source video's own metadata, an owner approved
+    provenance; near/far stay null because a title carries no spatial fact.
+
+    `thumbnail_url` is the source video's own thumbnail on its host's CDN,
+    computed from `videos.source_url` and never stored or fetched server side.
+    The same provenance chain as the title: the broadcast's own card image,
+    hotlinked, with nothing committed to this repository.
     """
 
     model_config = _FROM_DATACLASS
@@ -264,6 +271,7 @@ class MatchOut(BaseModel):
     bounce_count: int
     trajectory_count: int
     frame_count: Optional[int]
+    thumbnail_url: Optional[str]
 
 
 class VideoInMatchOut(BaseModel):
@@ -513,11 +521,25 @@ class JobsViewOut(BaseModel):
 
 
 class PlayerOut(BaseModel):
+    """A player the source titles name, with the portrait citation chain.
+
+    The portrait image is hotlinked from its host, and the citing document's
+    URL and its own label travel with it so the reader can see what is being
+    cited. `portrait_confirmed` is false until the owner has checked the
+    face against corpus footage, because a name match alone cannot close
+    identity.
+    """
+
     model_config = _FROM_DATACLASS
     id: str
     full_name: str
     handedness: Optional[str]
     match_count: int
+    portrait_thumb_url: Optional[str]
+    portrait_source_url: Optional[str]
+    portrait_source_label: Optional[str]
+    portrait_side: Optional[str]
+    portrait_confirmed: bool
 
 
 class NoIntervalClaimOut(BaseModel):

@@ -33,6 +33,8 @@ from typing import Optional
 
 import psycopg
 
+from src.api.services.matches import youtube_thumbnail
+
 
 def _f(value) -> Optional[float]:
     return float(value) if isinstance(value, Decimal) else value
@@ -196,28 +198,47 @@ class PlayerRow:
     # stroke guess from whichever wrist happened to be nearer the ball.
     handedness: Optional[str]
     match_count: int
+    # The portrait citation chain from migrations 0008/0009: a source
+    # document that names the player, and an image hotlinked from its host at
+    # render time. `portrait_thumb_url` is the stored image URL when one
+    # exists, else derived from a video source URL; either way the bytes
+    # never pass through this system.
+    portrait_thumb_url: Optional[str]
+    portrait_source_url: Optional[str]
+    portrait_source_label: Optional[str]
+    # 'left', 'right' or 'full': which part of the image shows them.
+    portrait_side: Optional[str]
+    # False until the owner has confirmed the face against corpus footage.
+    portrait_confirmed: bool
 
 
 def list_players(cur: psycopg.Cursor) -> list[PlayerRow]:
-    """Players, of which there are none.
+    """Players named by the source videos' own titles.
 
-    `players` holds zero rows as of 2026-08-14 and `matches.player_near` and
-    `player_far` are null across the corpus. That is deliberate rather than
-    pending: TTHQ publishes video ids and not fixtures, so `link_matches.py`
-    left them empty rather than furnishing a plausible looking scoreboard.
-    Naming a player this project cannot identify would be the same failure as
-    reporting a rate it cannot support.
+    Rows exist since 2026-08-15, derived by `scripts/derive_match_titles.py`
+    from `videos.source_url`, an owner approved provenance. The count joins
+    through `match_players`, which `scripts/link_players.py` fills from the
+    same titles. `matches.player_near` and `player_far` stay null: a title
+    says who played, not which end they stood at, and a title order mapped
+    onto table ends would be an invented fact wearing a real column.
     """
     cur.execute(
         """
         select p.id, p.full_name, p.handedness,
-               (select count(*) from matches m
-                 where m.player_near = p.id or m.player_far = p.id)
+               (select count(*) from match_players mp
+                 where mp.player_id = p.id),
+               p.portrait_source_url, p.portrait_source_label,
+               p.portrait_side, p.portrait_confirmed_at, p.portrait_image_url
           from players p
          order by p.full_name
         """
     )
     return [
-        PlayerRow(id=str(r[0]), full_name=r[1], handedness=r[2], match_count=r[3])
+        PlayerRow(
+            id=str(r[0]), full_name=r[1], handedness=r[2], match_count=r[3],
+            portrait_thumb_url=r[8] or youtube_thumbnail(r[4]),
+            portrait_source_url=r[4], portrait_source_label=r[5],
+            portrait_side=r[6], portrait_confirmed=r[7] is not None,
+        )
         for r in cur.fetchall()
     ]

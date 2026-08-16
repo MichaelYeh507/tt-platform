@@ -109,6 +109,25 @@ def test_a_match_lists_with_what_the_pipeline_produced_in_it(api, owner, conn, m
     assert "ci_low" not in row
 
 
+def test_the_card_thumbnail_is_the_source_videos_own_or_absent(
+    api, owner, conn, match
+):
+    """`thumbnail_url` is computed from `videos.source_url` and is None when
+    no source yields one; nothing stands in for a missing image."""
+    body = api.get("/matches", headers=owner["auth"]).json()
+    row = next(m for m in body if m["id"] == match["id"])
+    assert row["thumbnail_url"] is None
+
+    with conn.cursor() as cur:
+        cur.execute(
+            "update videos set source_url = %s where id = %s",
+            ("https://www.youtube.com/watch?v=heviBtSlwbE", match["head"]),
+        )
+    body = api.get("/matches", headers=owner["auth"]).json()
+    row = next(m for m in body if m["id"] == match["id"])
+    assert row["thumbnail_url"] == "https://i.ytimg.com/vi/heviBtSlwbE/hqdefault.jpg"
+
+
 def test_rallies_are_ordered_by_video_then_frame_never_by_frame_alone(
     api, owner, conn, match
 ):

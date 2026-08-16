@@ -44,11 +44,11 @@ def list_jobs(
 
 @router.get("/players", response_model=list[PlayerOut])
 def list_players(cur: psycopg.Cursor = Depends(db_cursor)) -> list:
-    """Players, of which the corpus has none.
+    """Players named by the source videos' own titles.
 
-    An empty list is the correct answer rather than a gap. TTHQ publishes video
-    ids and not fixtures, so no player in this corpus can be named, and
-    `link_matches.py` left `player_near` and `player_far` null rather than
-    inventing them.
+    Names and match links are derived provenance, never inference: the
+    documented decision chain is in `scripts/derive_match_titles.py` and
+    `scripts/link_players.py`. `player_near` and `player_far` stay null
+    because a title carries no spatial fact.
     """
     return [PlayerOut.model_validate(p) for p in jobs_view.list_players(cur)]

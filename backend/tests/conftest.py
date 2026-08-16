@@ -64,6 +64,9 @@ SCHEMA_MIGRATIONS = (
     "0004_coordinate_frame_comments.sql",
     "0005_detection_confidence_comments.sql",
     "0006_poses.sql",
+    "0007_match_players.sql",
+    "0008_player_portraits.sql",
+    "0009_portrait_sources.sql",
 )
 
 

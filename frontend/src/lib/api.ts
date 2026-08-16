@@ -110,6 +110,9 @@ export interface Match {
   bounce_count: number;
   trajectory_count: number;
   frame_count: number | null;
+  /** The source video's own thumbnail on its host's CDN, or null. Hotlinked;
+      nothing is stored, which is what keeps hard rule 4 out of this field. */
+  thumbnail_url: string | null;
 }
 
 export interface VideoInMatch {
@@ -406,6 +409,15 @@ export interface Player {
   full_name: string;
   handedness: string | null;
   match_count: number;
+  /** The portrait citation chain: a source document that names the player,
+      its image hotlinked at render time. Nothing stored beyond the citation. */
+  portrait_thumb_url: string | null;
+  portrait_source_url: string | null;
+  portrait_source_label: string | null;
+  /** 'left' | 'right' | 'full': which part of the image shows them. */
+  portrait_side: string | null;
+  /** False until the owner has confirmed the face against corpus footage. */
+  portrait_confirmed: boolean;
 }
 
 export class ApiError extends Error {

@@ -271,6 +271,9 @@ def test_the_fixture_applies_migrations_by_name_and_never_by_glob():
         "0004_coordinate_frame_comments.sql",
         "0005_detection_confidence_comments.sql",
         "0006_poses.sql",
+        "0007_match_players.sql",
+        "0008_player_portraits.sql",
+        "0009_portrait_sources.sql",
     )
     assert LOCAL_ONLY_SHIM not in SCHEMA_MIGRATIONS
 

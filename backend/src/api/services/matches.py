@@ -17,6 +17,8 @@ that wants rules correct durations applies the offsets on top and says it did.
 
 from __future__ import annotations
 
+import re
+import urllib.parse
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
@@ -27,6 +29,43 @@ import psycopg
 
 def _as_float(value) -> Optional[float]:
     return float(value) if isinstance(value, Decimal) else value
+
+
+# A YouTube video id, and nothing looser: an URL that does not yield exactly
+# this shape yields no thumbnail rather than a guessed one.
+_YOUTUBE_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
+
+
+def youtube_thumbnail(source_url: Optional[str]) -> Optional[str]:
+    """The video's own thumbnail on YouTube's CDN, or None.
+
+    Computed, never stored: `videos.source_url` is provenance the fetch
+    recorded, and the thumbnail is the same document's card image. The bytes
+    are served by YouTube to the viewer's browser; nothing is fetched server
+    side and nothing lands in this repository, which is what hard rule 4
+    requires of corpus media.
+    """
+    if not source_url:
+        return None
+    try:
+        parsed = urllib.parse.urlparse(source_url)
+    except ValueError:
+        return None
+    host = (parsed.hostname or "").lower()
+    video_id: Optional[str] = None
+    if host == "youtu.be":
+        video_id = parsed.path.lstrip("/").split("/")[0]
+    elif host == "www.youtube.com" or host == "youtube.com" \
+            or host == "m.youtube.com":
+        query = urllib.parse.parse_qs(parsed.query)
+        if "v" in query:
+            video_id = query["v"][0]
+        elif parsed.path.startswith(("/embed/", "/shorts/", "/live/")):
+            segments = [s for s in parsed.path.split("/") if s]
+            video_id = segments[1] if len(segments) > 1 else None
+    if video_id and _YOUTUBE_ID.match(video_id):
+        return f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg"
+    return None
 
 
 @dataclass(frozen=True)
@@ -43,6 +82,10 @@ class MatchSummary:
     # Summed across the match's videos. Frames are not comparable across cuts
     # but a count of them is a size, which is.
     frame_count: Optional[int]
+    # The source video's own thumbnail, hotlinked from its host. None when no
+    # source_url yields one; the card renders without an image rather than
+    # standing something in for it.
+    thumbnail_url: Optional[str]
 
 
 @dataclass(frozen=True)
@@ -104,7 +147,9 @@ def list_matches(cur: psycopg.Cursor) -> list[MatchSummary]:
                (select count(*) from trajectories t
                   join rallies r on r.id = t.rally_id
                   join videos v on v.id = r.video_id where v.match_id = m.id),
-               (select sum(v.frame_count) from videos v where v.match_id = m.id)
+               (select sum(v.frame_count) from videos v where v.match_id = m.id),
+               (select min(v.source_url) from videos v
+                 where v.match_id = m.id and v.source_url is not null)
           from matches m
          order by m.title
         """
@@ -114,6 +159,7 @@ def list_matches(cur: psycopg.Cursor) -> list[MatchSummary]:
             id=str(row[0]), title=row[1], event_name=row[2], played_on=row[3],
             created_at=row[4], video_count=row[5], rally_count=row[6],
             bounce_count=row[7], trajectory_count=row[8], frame_count=row[9],
+            thumbnail_url=youtube_thumbnail(row[10]),
         )
         for row in cur.fetchall()
     ]
