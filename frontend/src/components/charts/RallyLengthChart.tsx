@@ -72,7 +72,9 @@ export function RallyLengthChart({
   return (
     <div>
       <ResponsiveContainer width="100%" height={220}>
-        <BarChart data={data} margin={{ top: 8, right: 8, bottom: 4, left: -20 }}>
+        {/* top makes room for the median's direct label, which sits above
+            the reference line and was clipped at 8. */}
+        <BarChart data={data} margin={{ top: 18, right: 8, bottom: 4, left: -20 }}>
           {/* Hairline, solid, horizontal only. A vertical grid on a histogram
               competes with the bars it is supposed to sit behind. */}
           <CartesianGrid

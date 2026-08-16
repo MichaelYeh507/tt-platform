@@ -17,7 +17,7 @@ import urllib.request
 
 from dotenv import load_dotenv
 
-load_dotenv(r"C:\dev\tt-platform\backend\.env")
+load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".env"))
 KEY = os.environ.get("FAL_KEY", "")
 if not KEY:
     sys.exit("FAL_KEY is not set in backend/.env")

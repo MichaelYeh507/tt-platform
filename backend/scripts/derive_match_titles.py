@@ -101,7 +101,7 @@ def parse_wtt_title(raw: str) -> ParsedTitle:
 def fetch_title(url: str) -> dict:
     request = urllib.request.Request(
         OEMBED.format(url=urllib.parse.quote(url, safe="")),
-        headers={"User-Agent": "tt-platform provenance fetch"},
+        headers={"User-Agent": "edgeball provenance fetch"},
     )
     with urllib.request.urlopen(request, timeout=30) as response:
         return json.loads(response.read().decode())

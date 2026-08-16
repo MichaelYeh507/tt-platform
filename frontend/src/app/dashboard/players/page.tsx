@@ -15,6 +15,7 @@
  */
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { Users } from "lucide-react";
 
 import { SignIn } from "@/components/SignIn";
@@ -52,7 +53,11 @@ function PlayerCard({ player }: { player: Player }) {
   const cutout = side === "full" || side === null;
   const objectPosition = side === "left" ? "22% 30%" : "78% 30%";
   return (
-    <Card pad="none" className="overflow-hidden">
+    <Link
+      href={`/dashboard/players/${player.id}`}
+      className="group block h-full"
+    >
+      <Card interactive pad="none" className="h-full overflow-hidden">
       <div className="cul-portrait-ground relative aspect-[4/5] w-full">
         <div className="absolute inset-0 grid place-items-center">
           <span className="font-display text-5xl uppercase tracking-[0.06em] text-ink-faint">
@@ -99,7 +104,8 @@ function PlayerCard({ player }: { player: Player }) {
           </p>
         )}
       </div>
-    </Card>
+      </Card>
+    </Link>
   );
 }
 

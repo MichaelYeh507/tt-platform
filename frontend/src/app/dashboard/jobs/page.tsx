@@ -20,15 +20,24 @@ import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, Cpu, MapPin } from "lucide-react";
 
 import { SignIn } from "@/components/SignIn";
+import {
+  AmbientBackdrop,
+  Button,
+  Card,
+  PageShell,
+} from "@/components/ui";
 import { ApiError, api, type Job, type JobsView } from "@/lib/api";
 import { useSession } from "@/lib/useSession";
 import { cn } from "@/lib/cn";
 
+/* Roles, not shades: alarm is the one colour that means a job failed, the
+   accent marks the job that is live right now, and a finished job is just
+   ink because success is the unremarkable case. */
 const STATUS_STYLE: Record<string, string> = {
-  succeeded: "text-emerald-700 dark:text-emerald-500",
-  failed: "text-alarm dark:text-rose-500",
-  running: "text-sky-700 dark:text-sky-500",
-  queued: "text-ink-muted",
+  succeeded: "text-ink",
+  failed: "text-alarm",
+  running: "text-accent",
+  queued: "text-ink-faint",
 };
 
 function hours(seconds: number | null): string {
@@ -85,7 +94,7 @@ function JobRow({ job }: { job: Job }) {
       {job.error && (
         <tr>
           <td colSpan={9} className="px-3 pb-2">
-            <p className="rounded-control bg-alarm-soft px-2.5 py-1.5 font-mono text-[11px] leading-relaxed text-alarm dark:bg-rose-950/30 ">
+            <p className="rounded-control bg-alarm-soft px-2.5 py-1.5 font-mono text-[11px] leading-relaxed text-alarm">
               {job.error}
             </p>
           </td>
@@ -118,9 +127,9 @@ export default function JobsPage() {
 
   if (!configured) {
     return (
-      <div className="mx-auto max-w-md px-6 py-24 text-sm text-ink-muted">
+      <PageShell className="max-w-md text-sm text-ink-muted">
         Supabase is not configured.
-      </div>
+      </PageShell>
     );
   }
   if (!ready && !session) return <div className="px-6 py-24" />;
@@ -128,10 +137,12 @@ export default function JobsPage() {
   if (!view) return <div className="px-6 py-24" />;
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6">
+    <PageShell>
+      <AmbientBackdrop strength="dim" />
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Jobs</h1>
+          <p className="cul-slug text-accent">Queue</p>
+          <h1 className="mt-2 text-2xl font-semibold tracking-tight">Jobs</h1>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink-muted">
             {view.n_total} jobs, {view.n_failed} failed,{" "}
             {hours(view.total_wall_clock_s)} of wall clock. Per call timing is
@@ -139,20 +150,23 @@ export default function JobsPage() {
             run from one containing a single stall.
           </p>
         </div>
-        <button
+        <Button
           type="button"
+          size="sm"
+          variant={failedOnly ? "active" : "secondary"}
           onClick={() => setFailedOnly(!failedOnly)}
           aria-pressed={failedOnly}
-          className="rounded-control border border-line px-3 py-1.5 text-xs text-ink-muted transition-colors hover:bg-fill "
         >
           {failedOnly ? "All jobs" : "Failures only"}
-        </button>
+        </Button>
       </header>
 
+      <div className="cul-netline mt-6 h-px w-full opacity-60" aria-hidden />
+
       {error && (
-        <p className="mt-6 rounded-control bg-alarm-soft px-4 py-3 text-sm text-alarm ">
+        <Card tone="alarm" className="mt-6 text-sm text-alarm">
           {error}
-        </p>
+        </Card>
       )}
 
       <div className="mt-6 flex flex-wrap gap-x-6 gap-y-2 text-xs text-ink-muted">
@@ -172,14 +186,11 @@ export default function JobsPage() {
 
       <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {view.by_kind.map((k) => (
-          <div
-            key={k.kind}
-            className="rounded-card border border-line p-4 "
-          >
+          <Card key={k.kind} pad="none" className="p-4">
             <div className="flex items-baseline justify-between">
               <h2 className="font-mono text-xs">{k.kind}</h2>
               {k.n_failed > 0 && (
-                <span className="inline-flex items-center gap-1 text-[11px] text-alarm dark:text-rose-500">
+                <span className="inline-flex items-center gap-1 text-[11px] text-alarm">
                   <AlertTriangle className="size-3" aria-hidden />
                   {k.n_failed} failed
                 </span>
@@ -194,13 +205,13 @@ export default function JobsPage() {
                 ? "no per call timing reported"
                 : `median p50 ${k.median_p50_ms.toFixed(0)} ms`}
             </p>
-          </div>
+          </Card>
         ))}
       </div>
 
-      <div className="mt-8 overflow-x-auto rounded-card border border-line">
+      <Card pad="none" className="mt-8 overflow-x-auto">
         <table className="w-full min-w-[56rem] text-left text-sm">
-          <thead className="border-b border-line bg-fill text-xs uppercase tracking-wide text-ink-muted ">
+          <thead className="cul-slug border-b border-line bg-fill text-ink-muted">
             <tr>
               <th className="px-3 py-2.5 font-medium">Kind</th>
               <th className="px-3 py-2.5 font-medium">Source</th>
@@ -219,7 +230,7 @@ export default function JobsPage() {
             ))}
           </tbody>
         </table>
-      </div>
+      </Card>
 
       <p className="mt-4 max-w-3xl text-[11px] leading-relaxed text-ink-muted">
         Reading the distribution: a uniform slowdown shifts p50, p95 and max
@@ -228,6 +239,6 @@ export default function JobsPage() {
         above it. Nothing in a job row records the power state, so this page
         shows the numbers rather than deciding for you.
       </p>
-    </div>
+    </PageShell>
   );
 }

@@ -83,8 +83,20 @@ def main() -> None:
                 " where portrait_image_url is not null "
                 "   and portrait_confirmed_at is null"
             ).rowcount
+            # The ITTF id is the same identity claim as the face: the
+            # headshot IS that id's photo on WTT's CDN. Confirming the face
+            # confirms the id, so it lands here and never before.
+            ids = 0
+            for name, (ittf_id, _filename) in CANDIDATES.items():
+                ids += conn.execute(
+                    "update players set ittf_id = %s "
+                    " where lower(full_name) = lower(%s) "
+                    "   and portrait_confirmed_at is not null "
+                    "   and ittf_id is null",
+                    (str(ittf_id), name),
+                ).rowcount
             conn.commit()
-            print(f"confirmed {written} portraits")
+            print(f"confirmed {written} portraits, set {ids} ittf ids")
             return
 
         for name, (ittf_id, filename) in CANDIDATES.items():

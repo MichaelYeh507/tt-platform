@@ -34,6 +34,12 @@ import {
 } from "@/components/charts/DistributionChart";
 import { ClaimCard } from "@/components/Claim";
 import { SignIn } from "@/components/SignIn";
+import {
+  AmbientBackdrop,
+  Button,
+  Card,
+  PageShell,
+} from "@/components/ui";
 import { ApiError, api, type MatchAnalytics } from "@/lib/api";
 import { useSession } from "@/lib/useSession";
 import { describe as describeBasis, type DurationBasis } from "@/lib/rally";
@@ -69,9 +75,9 @@ export default function AnalyticsPage(
 
   if (!configured) {
     return (
-      <div className="mx-auto max-w-md px-6 py-24 text-sm text-ink-muted">
+      <PageShell className="max-w-md text-sm text-ink-faint">
         Supabase is not configured.
-      </div>
+      </PageShell>
     );
   }
   if (!ready && !session) return <div className="px-6 py-24" />;
@@ -79,11 +85,14 @@ export default function AnalyticsPage(
 
   if (error) {
     return (
-      <div className="mx-auto max-w-3xl px-6 py-24">
-        <p className="rounded-control bg-alarm-soft px-4 py-3 text-sm text-alarm ">
+      <PageShell className="max-w-3xl">
+        <Card tone="alarm" className="text-sm text-alarm">
           {error}
-        </p>
-      </div>
+        </Card>
+        <Button asChild variant="ghost" size="sm" className="mt-4">
+          <Link href={`/dashboard/matches/${id}`}>Back to the match</Link>
+        </Button>
+      </PageShell>
     );
   }
 
@@ -93,18 +102,24 @@ export default function AnalyticsPage(
   const strokeClaim = claimFor(data.claims, "stroke_side_accuracy");
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6">
-      <Link
-        href={`/dashboard/matches/${id}`}
-        className="inline-flex items-center gap-1.5 text-sm text-ink-muted transition-colors hover:text-ink "
-      >
-        <ArrowLeft className="size-4" aria-hidden />
-        Match
-      </Link>
+    <PageShell>
+      {/* Under the Lights: the ambient arena ground, dimmed because every
+          card below is data dense. */}
+      <AmbientBackdrop strength="dim" />
+
+      <Button asChild variant="ghost" size="sm" className="-ml-2">
+        <Link href={`/dashboard/matches/${id}`}>
+          <ArrowLeft className="size-4" aria-hidden />
+          Match
+        </Link>
+      </Button>
 
       <header className="mt-4 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Analytics</h1>
+          <p className="cul-slug text-accent">Match analytics</p>
+          <h1 className="mt-2 text-2xl font-semibold tracking-tight">
+            Analytics
+          </h1>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink-muted">
             Every card carries the count it was computed over, and the
             measurement that says how far to trust it. Where there is no
@@ -113,18 +128,21 @@ export default function AnalyticsPage(
         </div>
 
         {/* One control row above everything it scopes, never inside a card. */}
-        <button
+        <Button
           type="button"
+          variant="secondary"
+          size="sm"
           onClick={() =>
             setBasis(basis === "segmented" ? "rules_correct" : "segmented")
           }
-          className="rounded-control border border-line px-3 py-1.5 text-xs text-ink-muted transition-colors hover:bg-fill "
         >
           {basis === "segmented" ? "As segmented" : "Rules correct"}
-        </button>
+        </Button>
       </header>
 
-      <div className="mt-8 grid gap-6 lg:grid-cols-2">
+      <div className="cul-netline mt-6 h-px w-full opacity-60" aria-hidden />
+
+      <div className="mt-6 grid gap-6 lg:grid-cols-2">
         <ChartFrame
           title="Rally length"
           n={lengths.n}
@@ -193,13 +211,13 @@ export default function AnalyticsPage(
       {/* Stroke splits have no chart because there are no strokes. A card with
           an empty chart in it would read as a rendering failure; this reads as
           what it is. */}
-      <section className="mt-6 rounded-card border border-line bg-surface-1 p-5 ">
-        <h2 className="text-sm font-semibold tracking-tight">
-          Forehand and backhand
-        </h2>
-        <p className="mt-0.5 font-mono text-xs tabular-nums text-ink-muted">
-          n = {data.stroke_split.n} strokes
-        </p>
+      <Card tone="pending" className="mt-6" pad="md">
+        <div className="flex flex-wrap items-baseline justify-between gap-3">
+          <h2 className="cul-slug text-ink-muted">Forehand and backhand</h2>
+          <span className="font-mono text-xs tabular-nums text-ink-faint">
+            n = {data.stroke_split.n} strokes
+          </span>
+        </div>
         <p className="mt-3 max-w-2xl text-[11px] leading-relaxed text-ink-muted">
           The stroke classifier is not built, so there is nothing to split. The
           gate below is separate: even once strokes exist, the split stays
@@ -211,7 +229,7 @@ export default function AnalyticsPage(
             <ClaimCard claim={strokeClaim} />
           </div>
         )}
-      </section>
-    </div>
+      </Card>
+    </PageShell>
   );
 }

@@ -18,6 +18,13 @@ import { useEffect, useState } from "react";
 import { Info } from "lucide-react";
 
 import { SignIn } from "@/components/SignIn";
+import {
+  AmbientBackdrop,
+  Button,
+  Card,
+  PageShell,
+  SectionHeading,
+} from "@/components/ui";
 import { useSession } from "@/lib/useSession";
 import { getSupabase } from "@/lib/supabase";
 
@@ -41,52 +48,65 @@ export default function SettingsPage() {
 
   if (!configured) {
     return (
-      <div className="mx-auto max-w-md px-6 py-24 text-sm text-ink-muted">
+      <PageShell className="max-w-md text-sm text-ink-muted">
         Supabase is not configured. Set NEXT_PUBLIC_SUPABASE_URL and
         NEXT_PUBLIC_SUPABASE_ANON_KEY in frontend/.env.local.
-      </div>
+      </PageShell>
     );
   }
   if (!ready && !session) return <div className="px-6 py-24" />;
   if (!session) return <SignIn title="Sign in to see settings" />;
 
   return (
-    <div className="mx-auto max-w-3xl px-4 py-10 sm:px-6">
+    <PageShell className="max-w-3xl">
+      <AmbientBackdrop strength="dim" />
       <header>
-        <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
+        <p className="cul-slug text-accent">Account and configuration</p>
+        <h1 className="mt-2 text-2xl font-semibold tracking-tight">Settings</h1>
       </header>
 
-      <section className="mt-8">
-        <h2 className="text-sm font-semibold tracking-tight">Profile</h2>
-        <dl className="mt-3 divide-y divide-line rounded-card border border-line px-4 ">
-          <Row term="Signed in as" value={session.user.email ?? "unknown"} />
-          <Row
-            term="Role"
-            value={String(session.user.role ?? "authenticated")}
-          />
-        </dl>
-        <button
+      <div className="cul-netline mt-6 h-px w-full opacity-60" aria-hidden />
+
+      <section className="mt-6">
+        <SectionHeading title="Profile" />
+        <Card pad="none" className="mt-3">
+          <dl className="divide-y divide-line px-4">
+            <Row term="Signed in as" value={session.user.email ?? "unknown"} />
+            <Row
+              term="Role"
+              value={String(session.user.role ?? "authenticated")}
+            />
+          </dl>
+        </Card>
+        <Button
           type="button"
+          variant="outline"
+          size="sm"
+          className="mt-4"
           onClick={() => setSigningOut(true)}
-          className="mt-4 rounded-control border border-line px-3 py-1.5 text-sm text-ink-muted transition-colors hover:bg-fill "
         >
           Sign out
-        </button>
+        </Button>
       </section>
 
       <section className="mt-10">
-        <h2 className="text-sm font-semibold tracking-tight">Models</h2>
-        <p className="mt-1 text-[11px] leading-relaxed text-ink-muted">
-          The configuration the published measurements were computed with.
-        </p>
-        <dl className="mt-3 divide-y divide-line rounded-card border border-line px-4 ">
-          <Row term="Ball detection" value="segformerpp_b2" />
-          <Row term="Comparison detector" value="wasb" />
-          <Row term="3D uplift" value="UpliftingTableTennis, zero shot" />
-          <Row term="Pose" value="not chosen" />
-        </dl>
+        <SectionHeading
+          title="Models"
+          note="The configuration the published measurements were computed with."
+        />
+        <Card pad="none" className="mt-3">
+          <dl className="divide-y divide-line px-4">
+            <Row term="Ball detection" value="segformerpp_b0" />
+            <Row
+              term="Candidates measured, no swap earned"
+              value="segformerpp_b2, wasb"
+            />
+            <Row term="3D uplift" value="UpliftingTableTennis, zero shot" />
+            <Row term="Pose" value="keypointrcnn_resnet50_fpn" />
+          </dl>
+        </Card>
 
-        <div className="mt-4 flex gap-2.5 rounded-card border border-line p-4 ">
+        <Card pad="none" className="mt-4 flex-row gap-2.5 p-4">
           <Info
             className="mt-0.5 size-4 shrink-0 text-ink-faint"
             aria-hidden
@@ -98,8 +118,8 @@ export default function SettingsPage() {
             longer exists. Swapping an engine is a worker side configuration
             change followed by a fresh evaluation run, not a preference.
           </p>
-        </div>
+        </Card>
       </section>
-    </div>
+    </PageShell>
   );
 }

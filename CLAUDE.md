@@ -290,8 +290,10 @@ Write tests alongside the code that produces numbers, not afterward.
 10. Stroke classifier including the facing-away left/right swap
 11. Routes, auth, RLS
 
-The original target was 60 to 80. **968 backend and 157 frontend as of
-2026-08-16**, after the candidate detector measurement, the V3 match page
+The original target was 60 to 80. **998 backend and 157 frontend as of
+2026-08-16 evening**, after the players thread (match links, portraits,
+hero pages, compare identity headers) and the UI consistency pass; 968 and
+157 that morning after the candidate detector measurement, the V3 match page
 port and the illustrative trace work; 965 and 120 the night before when
 the pose pipeline shipped end to end, 940 after the pose engine alone,
 904 and 30 at the Phase 5 close, 840 at the Phase 4 close

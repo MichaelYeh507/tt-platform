@@ -210,6 +210,9 @@ class PlayerRow:
     portrait_side: Optional[str]
     # False until the owner has confirmed the face against corpus footage.
     portrait_confirmed: bool
+    # Set only at portrait confirmation: the headshot IS this id's photo on
+    # WTT's CDN, so confirming the face confirmed the id.
+    ittf_id: Optional[str]
 
 
 def list_players(cur: psycopg.Cursor) -> list[PlayerRow]:
@@ -228,7 +231,8 @@ def list_players(cur: psycopg.Cursor) -> list[PlayerRow]:
                (select count(*) from match_players mp
                  where mp.player_id = p.id),
                p.portrait_source_url, p.portrait_source_label,
-               p.portrait_side, p.portrait_confirmed_at, p.portrait_image_url
+               p.portrait_side, p.portrait_confirmed_at, p.portrait_image_url,
+               p.ittf_id
           from players p
          order by p.full_name
         """
@@ -239,6 +243,35 @@ def list_players(cur: psycopg.Cursor) -> list[PlayerRow]:
             portrait_thumb_url=r[8] or youtube_thumbnail(r[4]),
             portrait_source_url=r[4], portrait_source_label=r[5],
             portrait_side=r[6], portrait_confirmed=r[7] is not None,
+            ittf_id=r[9],
         )
         for r in cur.fetchall()
     ]
+
+
+@dataclass(frozen=True)
+class PlayerDetail:
+    player: PlayerRow
+    # The matches whose source titles name this player, as full summaries so
+    # the detail page renders the same cards the matches index does.
+    matches: list
+
+
+def player_detail(cur: psycopg.Cursor, player_id: str) -> Optional[PlayerDetail]:
+    """One player and their matches, or None. RLS decides visibility, so
+    'not yours' and 'no such' are one answer, like the matches route.
+
+    The player is found in Python rather than by binding the raw path
+    segment into SQL, so a malformed id is a miss rather than a cast error.
+    """
+    player = next((p for p in list_players(cur) if p.id == player_id), None)
+    if player is None:
+        return None
+    cur.execute(
+        "select match_id from match_players where player_id = %s",
+        (player.id,),
+    )
+    match_ids = {str(r[0]) for r in cur.fetchall()}
+    from src.api.services.matches import list_matches
+    matches = [m for m in list_matches(cur) if m.id in match_ids]
+    return PlayerDetail(player=player, matches=matches)

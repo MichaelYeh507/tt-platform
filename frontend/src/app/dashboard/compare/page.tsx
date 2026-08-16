@@ -10,8 +10,10 @@
  * shown at the same scale, with the same claims attached. A reader draws the
  * comparison; the product does not assert one.
  *
- * Matches rather than players, because the corpus names no players. See
- * `/dashboard/players`.
+ * Matches rather than players as the unit, because every measured quantity is
+ * per match. The identity header shows who the source title names, portraits
+ * cited the same way the players page cites them; it identifies, it does not
+ * rank.
  */
 
 import { useCallback, useEffect, useState } from "react";
@@ -20,10 +22,18 @@ import Link from "next/link";
 import { ClaimCard } from "@/components/Claim";
 import { SignIn } from "@/components/SignIn";
 import {
+  AmbientBackdrop,
+  Card,
+  EmptyState,
+  PageShell,
+  SectionHeading,
+} from "@/components/ui";
+import {
   ApiError,
   api,
   type Match,
   type MatchAnalytics,
+  type PlayerInMatch,
 } from "@/lib/api";
 import { useSession } from "@/lib/useSession";
 import { formatDuration } from "@/lib/rally";
@@ -41,13 +51,13 @@ function Picker({
 }) {
   return (
     <label className="flex flex-col gap-1.5">
-      <span className="text-[11px] uppercase tracking-wide text-ink-faint">
+      <span className="cul-slug text-ink-faint">
         {label}
       </span>
       <select
         value={value ?? ""}
         onChange={(event) => onChange(event.target.value)}
-        className="rounded-control border border-line bg-surface-1 px-3 py-2 text-sm "
+        className="rounded-control border border-line-strong bg-surface-2 px-3 py-2 text-sm"
       >
         <option value="">Choose a match</option>
         {matches.map((match) => (
@@ -60,6 +70,61 @@ function Picker({
   );
 }
 
+/** One side of a match's ' vs ': stacked portraits and names. `reverse`
+ *  mirrors the layout so the two sides face each other across the card. */
+function SidePlayers({
+  players,
+  reverse = false,
+}: {
+  players: PlayerInMatch[];
+  reverse?: boolean;
+}) {
+  return (
+    <div
+      className={`flex min-w-0 items-center gap-2.5 ${reverse ? "flex-row-reverse text-right" : ""}`}
+    >
+      <div className={`flex shrink-0 ${reverse ? "flex-row-reverse" : ""}`}>
+        {players.map((player, index) => (
+          <span
+            key={player.id}
+            className={`cul-portrait-ground relative grid size-10 place-items-center overflow-hidden rounded-full ring-1 ring-line-strong ${index > 0 ? (reverse ? "-mr-2" : "-ml-2") : ""}`}
+          >
+            <span className="text-[10px] font-medium text-ink-faint">
+              {player.full_name
+                .split(/\s+/)
+                .slice(0, 2)
+                .map((word) => word[0])
+                .join("")}
+            </span>
+            {player.portrait_thumb_url && (
+              <img
+                src={player.portrait_thumb_url}
+                alt=""
+                loading="lazy"
+                referrerPolicy="no-referrer"
+                className="absolute inset-0 size-full object-cover object-top"
+                onError={(event) => {
+                  event.currentTarget.style.display = "none";
+                }}
+              />
+            )}
+          </span>
+        ))}
+      </div>
+      <div className="min-w-0">
+        {players.map((player) => (
+          <p
+            key={player.id}
+            className="truncate text-xs font-medium tracking-tight"
+          >
+            {player.full_name}
+          </p>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function Side({
   match,
   analytics,
@@ -69,9 +134,10 @@ function Side({
 }) {
   if (!match || !analytics) {
     return (
-      <div className="rounded-card border border-dashed border-line p-8 text-center text-sm text-ink-muted ">
-        Choose a match.
-      </div>
+      <EmptyState
+        title="Choose a match"
+        reason="Each side draws the same quantities from one match's analytics. Nothing renders here until you pick one, because there is nothing to stand in for it."
+      />
     );
   }
 
@@ -91,8 +157,20 @@ function Side({
     ["Strokes", `${analytics.stroke_split.n}`],
   ];
 
+  const sideOne = match.players.filter((p) => p.title_side === 1);
+  const sideTwo = match.players.filter((p) => p.title_side === 2);
+
   return (
-    <div className="rounded-card border border-line p-5 ">
+    <Card>
+      {/* Who the source title names, portraits cited like the players page.
+          An identity, never a ranking: both sides render identically. */}
+      {sideOne.length > 0 && sideTwo.length > 0 && (
+        <div className="mb-4 flex items-center justify-between gap-3 border-b border-line pb-4">
+          <SidePlayers players={sideOne} />
+          <span className="cul-slug shrink-0 text-ink-faint">vs</span>
+          <SidePlayers players={sideTwo} reverse />
+        </div>
+      )}
       <h2 className="font-medium tracking-tight">{match.title}</h2>
       <Link
         href={`/dashboard/matches/${match.id}/analytics`}
@@ -109,7 +187,7 @@ function Side({
           </div>
         ))}
       </dl>
-    </div>
+    </Card>
   );
 }
 
@@ -155,9 +233,9 @@ export default function ComparePage() {
 
   if (!configured) {
     return (
-      <div className="mx-auto max-w-md px-6 py-24 text-sm text-ink-muted">
+      <PageShell className="max-w-md text-sm text-ink-muted">
         Supabase is not configured.
-      </div>
+      </PageShell>
     );
   }
   if (!ready && !session) return <div className="px-6 py-24" />;
@@ -169,9 +247,11 @@ export default function ComparePage() {
   const claims = (left ?? right)?.claims ?? [];
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6">
+    <PageShell>
+      <AmbientBackdrop strength="dim" />
       <header>
-        <h1 className="text-2xl font-semibold tracking-tight">Compare</h1>
+        <p className="cul-slug text-accent">Side by side</p>
+        <h1 className="mt-2 text-2xl font-semibold tracking-tight">Compare</h1>
         <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink-muted">
           The same quantities, computed the same way, at the same scale. There
           is no similarity score and no composite index here: those are model
@@ -180,13 +260,15 @@ export default function ComparePage() {
         </p>
       </header>
 
+      <div className="cul-netline mt-6 h-px w-full opacity-60" aria-hidden />
+
       {error && (
-        <p className="mt-6 rounded-control bg-alarm-soft px-4 py-3 text-sm text-alarm ">
+        <Card tone="alarm" className="mt-6 text-sm text-alarm">
           {error}
-        </p>
+        </Card>
       )}
 
-      <div className="mt-8 grid gap-4 sm:grid-cols-2">
+      <div className="mt-6 grid gap-4 sm:grid-cols-2">
         <Picker
           label="Left"
           matches={matches}
@@ -208,14 +290,10 @@ export default function ComparePage() {
 
       {claims.length > 0 && (
         <section className="mt-10">
-          <h2 className="text-sm font-semibold tracking-tight">
-            How much to trust either side
-          </h2>
-          <p className="mt-1 max-w-2xl text-[11px] leading-relaxed text-ink-muted">
-            These describe the pipeline, not one match, so they apply equally to
-            both columns. A difference between the columns smaller than the
-            interval below is not a difference.
-          </p>
+          <SectionHeading
+            title="How much to trust either side"
+            note="These describe the pipeline, not one match, so they apply equally to both columns. A difference between the columns smaller than the interval below is not a difference."
+          />
           <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {claims.map((claim) => (
               <ClaimCard key={claim.metric} claim={claim} />
@@ -223,6 +301,6 @@ export default function ComparePage() {
           </div>
         </section>
       )}
-    </div>
+    </PageShell>
   );
 }

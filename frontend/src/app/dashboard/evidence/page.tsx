@@ -18,6 +18,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { ClaimCard } from "@/components/Claim";
 import {
+  AmbientBackdrop,
   Card,
   PageShell,
   Rise,
@@ -69,7 +70,7 @@ function StateLegend() {
             className={`size-1.5 shrink-0 rounded-full ${item.dot}`}
             aria-hidden
           />
-          <span className="font-medium uppercase tracking-[0.1em] text-ink-muted">
+          <span className="cul-slug text-ink-muted">
             {item.key}
           </span>
           <span className="text-ink-faint">{item.note}</span>
@@ -106,7 +107,7 @@ function ClaimTable({ claims }: { claims: Claim[] }) {
   return (
     <Card pad="none" className="overflow-x-auto">
       <table className="w-full min-w-[52rem] text-left text-sm">
-        <thead className="border-b border-line bg-fill text-xs uppercase tracking-wide text-ink-muted ">
+        <thead className="cul-slug border-b border-line bg-fill text-ink-muted">
           <tr>
             <th className="px-4 py-2.5 font-medium">Metric</th>
             <th className="px-4 py-2.5 font-medium">Stratum</th>
@@ -252,6 +253,9 @@ export default function EvidencePage() {
 
   return (
     <PageShell className="relative">
+      {/* Under the Lights: the arena ground, dimmed because this is the most
+          data dense surface in the product. */}
+      <AmbientBackdrop strength="dim" />
       {/* Ambient sources parked off the corners, so the page reads as lit
           rather than filled. Decorative only. */}
       <div
@@ -263,13 +267,17 @@ export default function EvidencePage() {
         aria-hidden
       />
 
+      <p className="cul-slug text-accent">Measurement record</p>
       <SectionHeading
         level="h1"
+        className="mt-2"
         title="Evidence"
         note="Every number this system holds, with the denominator it was computed over and the interval around it. A metric whose evidence has not reached its seeded threshold is shown gated rather than estimated, and the threshold was seeded before any result was seen."
       />
 
       <StateLegend />
+
+      <div className="cul-netline mt-6 h-px w-full opacity-60" aria-hidden />
 
       {/* The shape of the page, as counts. A gated card is not a hole in this
           table, it is one of the three things a row can be, and saying how many
@@ -291,9 +299,9 @@ export default function EvidencePage() {
       </Card>
 
       {error && (
-        <p className="mt-6 rounded-control bg-alarm-soft px-4 py-3 text-sm text-alarm ">
+        <Card tone="alarm" className="mt-6 text-sm text-alarm">
           {error}
-        </p>
+        </Card>
       )}
 
       <Section

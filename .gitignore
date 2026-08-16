@@ -8,6 +8,13 @@ data/
 *.mp4
 *.mov
 *.mkv
+# The two authored hero videos are the recorded exceptions under amended hard
+# rule 4 (product assets this project created, each under 10MB, provenance in
+# PROJECT-STATE). Without these negations the blanket *.mp4 silently swallowed
+# hero-loop.mp4 and the published homepage fell back to its poster; found
+# 2026-08-16 while staging hero-orbit.mp4.
+!frontend/public/hero-loop.mp4
+!frontend/public/hero-orbit.mp4
 frames/
 checkpoints/
 *.pt
@@ -38,8 +45,10 @@ node_modules/
 .next/
 
 # Dev server logs. The API is run with --reload during development and its
-# output is a local artefact, never part of the record.
+# output is a local artefact, never part of the record. The .err files are
+# the same thing from Start-Process's stderr redirect.
 *.log
+*.err
 
 # Agent skills. `skills-lock.json` is committed because it is provenance: the
 # source repo, the skill path and a content hash, which is what makes a fetch

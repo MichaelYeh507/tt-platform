@@ -8,7 +8,9 @@ export function ThemeToggle() {
   const { resolvedTheme, setTheme } = useTheme();
   // The server does not know the browser's theme, so rendering the real icon
   // before mount produces a hydration mismatch. A placeholder of the same size
-  // keeps the nav from reflowing when the real one arrives.
+  // keeps the nav from reflowing when the real one arrives. The aria-label is
+  // gated the same way: it read resolvedTheme directly and was the one
+  // attribute still mismatching on every page load.
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
 
@@ -18,7 +20,13 @@ export function ThemeToggle() {
     <button
       type="button"
       onClick={() => setTheme(dark ? "light" : "dark")}
-      aria-label={dark ? "Switch to light theme" : "Switch to dark theme"}
+      aria-label={
+        mounted
+          ? dark
+            ? "Switch to light theme"
+            : "Switch to dark theme"
+          : "Toggle theme"
+      }
       className="grid size-8 place-items-center rounded-control text-ink-muted transition-colors hover:bg-fill hover:text-ink "
     >
       {mounted ? (

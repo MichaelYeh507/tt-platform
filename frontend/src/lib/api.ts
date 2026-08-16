@@ -113,6 +113,17 @@ export interface Match {
   /** The source video's own thumbnail on its host's CDN, or null. Hotlinked;
       nothing is stored, which is what keeps hard rule 4 out of this field. */
   thumbnail_url: string | null;
+  /** The players the source title names, with their side of the ' vs '.
+      Empty when the title named nobody. */
+  players: PlayerInMatch[];
+}
+
+export interface PlayerInMatch {
+  id: string;
+  full_name: string;
+  /** 1 or 2: the side of the ' vs ' in the source title. */
+  title_side: number;
+  portrait_thumb_url: string | null;
 }
 
 export interface VideoInMatch {
@@ -418,6 +429,15 @@ export interface Player {
   portrait_side: string | null;
   /** False until the owner has confirmed the face against corpus footage. */
   portrait_confirmed: boolean;
+  /** Set at portrait confirmation: the headshot is this id's photo on WTT's
+      CDN, so confirming the face confirmed the id. */
+  ittf_id: string | null;
+}
+
+export interface PlayerDetail {
+  player: Player;
+  /** The matches whose source titles name this player. */
+  matches: Match[];
 }
 
 export class ApiError extends Error {
@@ -521,6 +541,8 @@ export const api = {
     ),
 
   listPlayers: () => request<Player[]>("/players"),
+
+  getPlayer: (id: string) => request<PlayerDetail>(`/players/${id}`),
 
   listLabelSets: (target?: LabelTarget) =>
     request<LabelSet[]>(

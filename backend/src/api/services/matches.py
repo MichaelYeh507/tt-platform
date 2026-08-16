@@ -69,6 +69,19 @@ def youtube_thumbnail(source_url: Optional[str]) -> Optional[str]:
 
 
 @dataclass(frozen=True)
+class PlayerInMatch:
+    """A player the match's source title names, enough for an identity
+    header: who, which side of the ' vs ', and the cited portrait."""
+
+    id: str
+    full_name: str
+    # 1 or 2: the side of the ' vs ' in the source title. A draw side from
+    # the title, never a camera end.
+    title_side: int
+    portrait_thumb_url: Optional[str]
+
+
+@dataclass(frozen=True)
 class MatchSummary:
     id: str
     title: str
@@ -86,6 +99,9 @@ class MatchSummary:
     # source_url yields one; the card renders without an image rather than
     # standing something in for it.
     thumbnail_url: Optional[str]
+    # The players the source title names, via match_players. Empty when the
+    # title named nobody; nothing stands in for them.
+    players: list[PlayerInMatch]
 
 
 @dataclass(frozen=True)
@@ -154,14 +170,37 @@ def list_matches(cur: psycopg.Cursor) -> list[MatchSummary]:
          order by m.title
         """
     )
+    rows = cur.fetchall()
+
+    # One pass for every match's named players, grouped in Python: four
+    # matches and at most four names each, so a join beats a query per row.
+    cur.execute(
+        """
+        select mp.match_id, p.id, p.full_name, mp.title_side,
+               p.portrait_image_url, p.portrait_source_url
+          from match_players mp
+          join players p on p.id = mp.player_id
+         order by mp.match_id, mp.title_side, p.full_name
+        """
+    )
+    players_by_match: dict[str, list[PlayerInMatch]] = {}
+    for match_id, player_id, name, side, image_url, source_url in cur.fetchall():
+        players_by_match.setdefault(str(match_id), []).append(
+            PlayerInMatch(
+                id=str(player_id), full_name=name, title_side=side,
+                portrait_thumb_url=image_url or youtube_thumbnail(source_url),
+            )
+        )
+
     return [
         MatchSummary(
             id=str(row[0]), title=row[1], event_name=row[2], played_on=row[3],
             created_at=row[4], video_count=row[5], rally_count=row[6],
             bounce_count=row[7], trajectory_count=row[8], frame_count=row[9],
             thumbnail_url=youtube_thumbnail(row[10]),
+            players=players_by_match.get(str(row[0]), []),
         )
-        for row in cur.fetchall()
+        for row in rows
     ]
 
 

@@ -19,6 +19,7 @@ import type { Session } from "@supabase/supabase-js";
 import LabelTool from "./LabelTool";
 import { ApiError, api, type LabelSet, type Video } from "@/lib/api";
 import { getSupabase, supabaseConfigured } from "@/lib/supabase";
+import { Badge, Button, Card, PageShell } from "@/components/ui";
 
 /**
  * Recorded at creation and fixed for the life of the set. Spec section 8: a
@@ -190,14 +191,16 @@ export default function LabelPage() {
     // error names the file to edit instead of a stack frame.
     return (
       <Shell>
-        <h1 className="text-xl font-semibold">Not configured yet</h1>
-        <p className="mt-4 text-sm text-neutral-300">
+        <h1 className="text-xl font-semibold tracking-tight">
+          Not configured yet
+        </h1>
+        <p className="mt-4 text-sm text-ink-muted">
           Copy <code>frontend/.env.example</code> to{" "}
           <code>frontend/.env.local</code> and set{" "}
           <code>NEXT_PUBLIC_SUPABASE_URL</code> and{" "}
           <code>NEXT_PUBLIC_SUPABASE_ANON_KEY</code> from Supabase Settings, API.
         </p>
-        <p className="mt-2 text-sm text-neutral-500">
+        <p className="mt-2 text-sm text-ink-faint">
           Use the anon or publishable key. The service_role key bypasses row
           level security entirely and must never reach a browser bundle.
         </p>
@@ -212,27 +215,32 @@ export default function LabelPage() {
   if (!session) {
     return (
       <Shell>
-        <h1 className="text-xl font-semibold">Sign in to label</h1>
-        {sent ? (
-          <p className="mt-4 text-sm text-neutral-300">
-            Check {email} for a sign-in link.
-          </p>
-        ) : (
-          <form onSubmit={signIn} className="mt-4 flex gap-2">
-            <input
-              type="email"
-              required
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              placeholder="you@example.com"
-              className="flex-1 rounded bg-neutral-900 px-3 py-2 text-sm"
-            />
-            <button className="rounded bg-sky-600 px-4 py-2 text-sm font-semibold">
-              send link
-            </button>
-          </form>
-        )}
-        {error && <p className="mt-4 text-sm text-rose-400">{error}</p>}
+        <Card pad="lg">
+          <p className="cul-slug text-accent">Edgeball</p>
+          <h1 className="mt-2 text-xl font-semibold tracking-tight">
+            Sign in to label
+          </h1>
+          {sent ? (
+            <p className="mt-4 text-sm text-ink-muted">
+              Check {email} for a sign-in link.
+            </p>
+          ) : (
+            <form onSubmit={signIn} className="mt-4 flex gap-2">
+              <input
+                type="email"
+                required
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                placeholder="you@example.com"
+                className="min-w-0 flex-1 rounded-control border border-line-strong bg-surface-2 px-3 py-2 text-sm text-ink outline-none placeholder:text-ink-faint focus:border-accent"
+              />
+              <Button type="submit" variant="primary">
+                Send link
+              </Button>
+            </form>
+          )}
+          {error && <p className="mt-4 text-sm text-alarm">{error}</p>}
+        </Card>
       </Shell>
     );
   }
@@ -240,20 +248,18 @@ export default function LabelPage() {
   if (active) {
     return (
       <div>
-        <div className="flex items-center justify-between bg-neutral-900 px-6 py-2 text-sm">
-          <button
-            onClick={() => setActive(null)}
-            className="text-neutral-400 hover:text-neutral-200"
-          >
-            back to sets
-          </button>
+        <div className="flex items-center justify-between border-b border-line bg-surface-1 px-6 py-2 text-sm">
+          <Button variant="ghost" size="sm" onClick={() => setActive(null)}>
+            Back to sets
+          </Button>
           {!active.frozen_at && (
-            <button
+            <Button
+              variant="secondary"
+              size="sm"
               onClick={() => void freeze(active)}
-              className="rounded bg-amber-700 px-3 py-1 font-semibold text-white"
             >
-              freeze this set
-            </button>
+              Freeze this set
+            </Button>
           )}
         </div>
         <LabelTool labelSet={active} videos={videos} />
@@ -263,29 +269,37 @@ export default function LabelPage() {
 
   return (
     <Shell>
-      <div className="flex items-baseline justify-between">
-        <h1 className="text-xl font-semibold">Rally boundary label sets</h1>
-        <button
+      <div className="flex items-baseline justify-between gap-4">
+        <div>
+          <p className="cul-slug text-accent">Labeling</p>
+          <h1 className="mt-2 text-xl font-semibold tracking-tight">
+            Rally boundary label sets
+          </h1>
+        </div>
+        <Button
+          variant="ghost"
+          size="sm"
           onClick={() => void getSupabase().auth.signOut()}
-          className="text-sm text-neutral-400 hover:text-neutral-200"
         >
-          sign out
-        </button>
+          Sign out
+        </Button>
       </div>
 
+      <div className="cul-netline mt-6 h-px w-full opacity-60" aria-hidden />
+
       {error && (
-        <p className="mt-4 rounded border border-rose-900 bg-rose-950/40 p-3 text-sm text-rose-300">
+        <Card tone="alarm" className="mt-4 text-sm text-alarm">
           {error}
-        </p>
+        </Card>
       )}
 
       {videos.length === 0 && (
-        <p className="mt-4 rounded border border-amber-900 bg-amber-950/30 p-3 text-sm text-amber-200">
+        <Card tone="pending" className="mt-4 text-sm text-ink-muted">
           No videos are registered to you. Run{" "}
-          <code>python fetch.py --only 01,03,10,301 --verify --register</code> in{" "}
-          <code>backend/</code>, then{" "}
+          <code>python fetch.py --only 01,03,10,301 --verify --register</code>{" "}
+          in <code>backend/</code>, then{" "}
           <code>python scripts/prepare_labeling_media.py --all-fetched</code>.
-        </p>
+        </Card>
       )}
 
       <ul className="mt-6 space-y-2">
@@ -293,29 +307,35 @@ export default function LabelPage() {
           <li key={labelSet.id}>
             <button
               onClick={() => setActive(labelSet)}
-              className="flex w-full items-baseline justify-between rounded bg-neutral-900 px-4 py-3 text-left hover:bg-neutral-800"
+              className="w-full text-left"
             >
-              <span>
-                <span className="font-medium">{labelSet.name}</span>
-                <span className="ml-2 text-xs text-neutral-500">
-                  {new Date(labelSet.created_at).toLocaleDateString()}
+              <Card
+                interactive
+                pad="none"
+                className="flex-row items-baseline justify-between px-4 py-3"
+              >
+                <span>
+                  <span className="text-sm font-medium">{labelSet.name}</span>
+                  <span className="ml-2 text-xs text-ink-faint">
+                    {new Date(labelSet.created_at).toLocaleDateString()}
+                  </span>
                 </span>
-              </span>
-              <span className="text-xs">
                 {labelSet.frozen_at ? (
-                  <span className="text-amber-400">frozen</span>
+                  <Badge size="sm">frozen</Badge>
                 ) : (
-                  <span className="text-emerald-400">open</span>
+                  <Badge size="sm" tone="accent">
+                    open
+                  </Badge>
                 )}
-              </span>
+              </Card>
             </button>
           </li>
         ))}
       </ul>
 
-      <div className="mt-8 rounded border border-neutral-800 p-4">
-        <h2 className="text-sm font-semibold">New set</h2>
-        <p className="mt-1 text-xs text-neutral-500">
+      <Card pad="none" className="mt-8 p-4">
+        <h2 className="cul-slug text-ink-muted">New set</h2>
+        <p className="mt-2 text-xs text-ink-faint">
           The protocol note is recorded at creation, because one written
           afterwards describes what was done rather than constraining it.
         </p>
@@ -323,24 +343,23 @@ export default function LabelPage() {
           <input
             value={name}
             onChange={(event) => setName(event.target.value)}
-            className="flex-1 rounded bg-neutral-900 px-3 py-2 text-sm"
+            className="min-w-0 flex-1 rounded-control border border-line-strong bg-surface-2 px-3 py-2 text-sm text-ink outline-none focus:border-accent"
           />
-          <button
-            onClick={() => void create()}
-            className="rounded bg-sky-600 px-4 py-2 text-sm font-semibold"
-          >
-            create
-          </button>
+          <Button variant="primary" onClick={() => void create()}>
+            Create
+          </Button>
         </div>
-        <p className="mt-3 text-xs text-neutral-500">{DEFAULT_PROTOCOL}</p>
-      </div>
+        <p className="mt-3 text-xs leading-relaxed text-ink-faint">
+          {DEFAULT_PROTOCOL}
+        </p>
+      </Card>
     </Shell>
   );
 }
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
-    <main className="mx-auto min-h-screen max-w-3xl bg-neutral-950 px-6 py-12 text-neutral-100">
+    <main className="mx-auto min-h-screen max-w-3xl px-6 py-12">
       {children}
     </main>
   );

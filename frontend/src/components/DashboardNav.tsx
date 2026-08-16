@@ -57,9 +57,13 @@ export function DashboardNav() {
   return (
     <header className="sticky top-0 z-40 border-b border-line bg-surface-0/80 backdrop-blur-md /80">
       <div className="mx-auto flex h-14 max-w-7xl items-center gap-1 px-4 sm:px-6">
+        {/* The wordmark in the display voice, under owner review 2026-08-16
+            against the mono it replaced (font-mono text-sm font-semibold
+            tracking-tight). The mono remains the exclusive voice of measured
+            values either way; a wordmark is identity, not a measurement. */}
         <Link
           href="/"
-          className="mr-3 shrink-0 font-mono text-sm font-semibold tracking-tight"
+          className="font-display mr-3 shrink-0 text-xl uppercase leading-none tracking-[0.05em]"
         >
           Edge<span className="text-accent">ball</span>
         </Link>

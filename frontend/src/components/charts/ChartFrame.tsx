@@ -57,10 +57,10 @@ export function ChartFrame({
   const [showTable, setShowTable] = useState(false);
 
   return (
-    <section className="rounded-card border border-line bg-surface-1 p-5 ">
+    <section className="mat-panel rounded-card p-5">
       <header className="flex flex-wrap items-baseline justify-between gap-3">
         <div>
-          <h2 className="text-sm font-semibold tracking-tight">{title}</h2>
+          <h2 className="text-sm font-medium tracking-tight text-ink-muted">{title}</h2>
           {/* The denominator, in front of the shape rather than behind it. */}
           <p className="mt-0.5 font-mono text-xs tabular-nums text-ink-muted">
             n = {n} {nLabel}
@@ -71,7 +71,7 @@ export function ChartFrame({
           type="button"
           onClick={() => setShowTable(!showTable)}
           aria-pressed={showTable}
-          className="inline-flex items-center gap-1.5 rounded-control border border-line px-2 py-1 text-[11px] text-ink-muted transition-colors hover:bg-fill "
+          className="inline-flex items-center gap-1.5 rounded-control border border-line px-2 py-1 text-[11px] text-ink-muted transition-colors hover:border-line-strong hover:text-ink"
         >
           {showTable ? (
             <BarChart3 className="size-3" aria-hidden />
@@ -92,7 +92,7 @@ export function ChartFrame({
 
       {claim && (
         <div className="mt-4 border-t border-line pt-4 ">
-          <p className="mb-2 text-[11px] font-medium uppercase tracking-wide text-ink-faint">
+          <p className="cul-slug mb-2 text-ink-faint">
             How much to trust this
           </p>
           <ClaimCard claim={claim} />
@@ -101,7 +101,7 @@ export function ChartFrame({
 
       {unvalidated && (
         <div className="mt-4 border-t border-line pt-4 ">
-          <p className="mb-2 text-[11px] font-medium uppercase tracking-wide text-ink-faint">
+          <p className="cul-slug mb-2 text-ink-faint">
             How much to trust this
           </p>
           {/* Amber and an alert icon rather than the neutral zinc a gated card

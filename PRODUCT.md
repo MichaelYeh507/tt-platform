@@ -18,7 +18,8 @@ published portfolio piece.
 
 ## Product Purpose
 
-Edgeball (repository name tt-platform) analyses table tennis broadcast
+Edgeball (repository `MichaelYeh507/edgeball`, renamed from tt-platform by
+the owner 2026-08-16) analyses table tennis broadcast
 footage: ball trajectories, 3D reconstruction, rally structure, bounce
 placement, stroke classification, player comparison. Success, confirmed by
 the owner 2026-08-15, is Phase 6 as specified: a public repository a stranger
@@ -75,8 +76,8 @@ output, not evidence the ball is there.
 
 ## Brand Commitments
 
-The product is named Edgeball in the UI ("ball" set in the accent cyan); the
-repository, README and docs keep tt-platform pending an owner decision. Type
+The product is named Edgeball in the UI ("ball" set in the accent cyan) and,
+since the owner's decision on 2026-08-16, in the repository name too. Type
 is Geist Sans and Geist Mono; numbers always in mono with tabular figures.
 One accent (cyan), spent on measurement and on nothing else. Amber is
 reserved for the single unvalidated metric. Dark by default, light supported.

@@ -220,6 +220,56 @@ def test_a_player_without_a_portrait_carries_nulls_not_a_stand_in(
     assert row["portrait_side"] is None
 
 
+def test_a_match_carries_the_players_its_title_names(api, conn, owner):
+    """The matches list includes each match's named players with their title
+    side, so identity headers render without a second round trip. A match
+    whose title named nobody carries an empty list, never a stand-in."""
+    make_match(conn, owner["id"], "A vs B")
+    unnamed = make_match(conn, owner["id"], f"TTHQ {uuid.uuid4().hex[:4]}")
+    make_player(conn, owner["id"], "A")
+    make_player(conn, owner["id"], "B")
+    link_players(conn)
+
+    body = api.get("/matches", headers=owner["auth"]).json()
+    named = next(m for m in body if m["title"] == "A vs B")
+    assert [(p["full_name"], p["title_side"]) for p in named["players"]] == [
+        ("A", 1), ("B", 2),
+    ]
+    empty = next(m for m in body if m["id"] == str(unnamed))
+    assert empty["players"] == []
+
+
+def test_the_detail_route_returns_the_player_and_their_matches(api, conn, owner):
+    a_match = make_match(conn, owner["id"], "A vs B")
+    make_match(conn, owner["id"], "C vs D")
+    player = make_player(conn, owner["id"], "A")
+    make_player(conn, owner["id"], "B")
+    link_players(conn)
+
+    body = api.get(f"/players/{player}", headers=owner["auth"]).json()
+    assert body["player"]["full_name"] == "A"
+    assert [m["id"] for m in body["matches"]] == [str(a_match)]
+
+
+def test_the_detail_route_answers_404_never_a_cast_error(api, conn, owner):
+    """A malformed id must be a miss, not a 500 from binding junk into a
+    uuid comparison."""
+    make_player(conn, owner["id"], "A")
+    assert api.get("/players/not-a-uuid", headers=owner["auth"]).status_code == 404
+
+
+def test_someone_elses_player_is_404_not_403(api, conn, owner, token_factory):
+    player = make_player(conn, owner["id"], "A")
+    stranger = make_user(conn)
+    auth = {"Authorization": f"Bearer {token_factory(stranger)}"}
+    assert api.get(f"/players/{player}", headers=auth).status_code == 404
+
+
+def test_the_detail_route_requires_a_caller(api, conn, owner):
+    player = make_player(conn, owner["id"], "A")
+    assert api.get(f"/players/{player}").status_code == 401
+
+
 def test_another_owners_links_are_invisible(api, conn, owner, token_factory):
     make_match(conn, owner["id"], "A vs B")
     make_player(conn, owner["id"], "A")

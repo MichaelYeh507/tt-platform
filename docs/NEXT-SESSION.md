@@ -7,8 +7,54 @@ document in this repo.
 Rewritten 2026-08-14 when Phase 4 closed and the README was written. The version
 it replaces described a world with an empty `eval_runs` and no harness.
 
-**Superseded again 2026-08-16; read this block first, the night block below
-it second.** A long session closed four threads:
+**Superseded again 2026-08-16 evening; read this block first.** The session
+after the morning block below closed the UI consistency pass and the players
+thread, and the project is at the Phase 6 gate. The full record is the
+2026-08-16 afternoon digest entry in `PROJECT-STATE.md`; the short version:
+
+- **Every dashboard surface is on the design language.** The one deliberate
+  exception is the LabelTool interior (987 lines, old palette, hard rule 6
+  inside): port it with the owner driving. The Settings model rows were
+  corrected (b0 ships; b2/wasb are measured candidates; pose is
+  keypointrcnn_resnet50_fpn).
+- **Players is a real surface**: `match_players` (0007) links players to
+  matches through the stored verbatim titles; portraits are WTT official
+  headshots hotlinked as citations (0008/0009), owner-confirmed, with
+  `players.ittf_id` filled at confirmation; hero pages at
+  `/dashboard/players/[id]` with the pointer-tilted portrait card; compare
+  leads with identity headers; match cards carry the broadcasts' own
+  thumbnails from `videos.source_url`.
+- **The homepage hero is a pointer-orbited camera**: `hero-orbit.mp4`
+  (all-intra 720p, 1.9 MB, provenance in PROJECT-STATE) scrubbed by pointer
+  X through a spring, resting on the shot's symmetric frame. Touch and
+  reduced motion keep the old loop. Two traps are documented in
+  `HeroStage.tsx`: drive `useSpring` SOURCES (setting the follower is
+  version-ambiguous and silently no-ops), and key conditional `<video>`
+  branches or React reuses the node and ignores the swapped `<source>`.
+  Chrome's media pipeline also wedged once (readyState 0 forever, no error);
+  a fresh navigation cleared it.
+- **The repository is `github.com/MichaelYeh507/edgeball`** (old URL
+  redirects, local remote updated). The local folder is still
+  `C:\dev\tt-platform`; renaming it must happen OUTSIDE a session (it is the
+  session cwd) and wants the memory directory copied to the new project key.
+- **Owner-held items**: the nav wordmark is in the display voice for review
+  (the mono fallback classes are in the DashboardNav comment); Higgsfield
+  shot 2 (scroll push-in) is held because the composer priced it at 45
+  credits after the free orbit take; the hero real-rally scrub needs a
+  provenance call (committing a cited JSON excerpt of detector output); the
+  label tool's DEFAULT_PROTOCOL is joined with "" and garbles the recorded
+  note for any future set, fix changes what future sets record.
+
+**THE TASK: Phase 6 publish.** README to its final form, the demo GIF
+(non-negotiable, ten surfaces now worth recording), acknowledgements,
+limitations, the migration list through 0009 in setup instructions, the
+optional derivation chain documented (link_matches, derive_match_titles,
+link_players, set_player_portraits; every one degrades to a designed empty
+state when skipped), and the exit condition: a stranger's fresh clone runs in
+five minutes. Tests 998 backend, 157 frontend, run each alone.
+
+**Superseded again 2026-08-16; read this block second, the night block below
+it third.** A long session closed four threads:
 
 - **The detector swap question is answered: no swap.** b2 and wasb were
   measured under the identical seeded protocol over the same 1,485 frames
@@ -99,7 +145,9 @@ before this file's own priorities.
 ---
 
 Continuing the table tennis broadcast analysis platform. Repo is at
-C:\dev\tt-platform on Windows, published at github.com/MichaelYeh507/tt-platform.
+C:\dev\tt-platform on Windows (folder rename to edgeball pending, see the top
+block), published at github.com/MichaelYeh507/edgeball (renamed 2026-08-16
+from tt-platform; the old URL redirects).
 
 Read docs/PROJECT-STATE.md first, and its "Resume here" section before the rest.
 It is current as of 2026-08-14 and is the single current-state document. CLAUDE.md

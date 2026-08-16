@@ -293,6 +293,19 @@ yuv420p with the clip ping-ponged (forward plus reversed) so the slow
 push-in breathes instead of snapping at the loop seam, audio stripped.
 The video is decorative and dark theme only, with the committed arena
 still as its poster, so the page is identical when the file is absent.
+The **third authored asset** joined it later on 2026-08-16:
+`frontend/public/hero-orbit.mp4`, 1.9 MB, the pointer-scrubbed hero.
+Provenance: generated on Higgsfield (Seedance 2.5, 1080p, 5 s, the free
+generation on the owner's account), prompt "slow constant-speed orbital
+arc shot, camera circling 90 degrees left to right around a dark empty
+table tennis arena at night, single cold overhead spotlight, teal rim
+light, scene completely frozen, nothing moves except the camera, no
+people, no text, no logos", then re-encoded here to all-intra H.264
+yuv420p at 720p (every frame a keyframe, which is what makes pointer
+scrubbing land on any instant without seeking to a distant keyframe
+first), audio stripped. Hover-capable viewers scrub the camera arc with
+the pointer; touch and reduced-motion viewers keep the original loop
+untouched.
 The type system also gained its display voice: **Bebas Neue via
 next/font as `--font-display`**, used for the hero wordmark; the owner
 called out that the mono did not fit at display size, and the fix keeps
@@ -316,6 +329,97 @@ fifth curve: bounce labels (bounce_placement_rate is gated 0 of 150) or
 scrutiny of the per-video homographies. Everything built stays behind the
 off-by-default toggle with its disclosures.
 
+Updated 2026-08-16, afternoon and evening: **the UI consistency pass closed,
+the players thread became a product surface, and the repository is renamed.**
+In order:
+
+- **Every remaining dashboard surface speaks the match page's language**:
+  analytics, evidence, matches index, players, compare, jobs, settings,
+  sign in, and the label tool's shell (the LabelTool interior is deliberately
+  left for a session with the owner driving; hard rule 6 lives in it).
+  Mat-panel glass, cul-slug headers, netline rails, AmbientBackdrop grounds,
+  primitives everywhere, and the claim guard held throughout. The Settings
+  model rows were found factually wrong and corrected against the worker
+  config: ball detection is `segformerpp_b0` (b2 and wasb listed as
+  candidates measured, no swap earned) and pose is
+  `keypointrcnn_resnet50_fpn`, where the page had claimed b2 and "not
+  chosen".
+- **Players are linked to their matches by the titles both were derived
+  from.** Migration `0007_match_players.sql` adds the join table with
+  `title_side` (which side of the ' vs ' named them, a title fact;
+  `player_near`/`player_far` stay null because a title has no spatial
+  fact), and `scripts/link_players.py` fills it by re-parsing the stored
+  verbatim titles with the derivation parser: 12 links over 4 matches,
+  case-insensitive because the dedup was.
+- **Match cards carry each broadcast's own thumbnail**, computed from
+  `videos.source_url` into the video's YouTube thumbnail URL and hotlinked
+  by the browser. Nothing fetched server side, nothing stored beyond what
+  provenance already held, strict 11-character id parse with None over a
+  guess.
+- **Player portraits are WTT's official headshots, hotlinked as
+  citations.** Migrations `0008_player_portraits.sql` and
+  `0009_portrait_sources.sql`: each player row cites their WTT profile page
+  (`playerDescription?playerId={ittfId}`) and stores the CDN headshot URL
+  (`photofiles.worldtabletennis.com/.../200px_webp/...`, 200x320 cutouts,
+  the only size served). A stored edited copy would be a redistributed
+  derivative and stays banned; the theme grade is `.cul-portrait` in CSS,
+  applied by the viewer's compositor. The owner visually confirmed all ten
+  faces on 2026-08-16 and `--confirm-all` stamped them and filled
+  `players.ittf_id` in the same step, because the id is the same identity
+  claim as the face. Two traps recorded: our "Lutz" is Charlotte, not her
+  sister Camille (both play; the French federation's Havirov 2025 entry
+  settles it), and title order predicts image side wrongly (three of ten in
+  the earlier broadcast-thumbnail candidate set).
+- **Player hero pages exist** at `/dashboard/players/[id]`: display-voice
+  name plate, the portrait as a pointer-tilted trading card
+  (`PlayerHeroCard`, springs on rotate, parallax, pointer-lit sheen,
+  disengaged under reduced motion), the mono facts line with the ITTF id,
+  the portrait citation link, the gated `stroke_side_accuracy` ClaimCard
+  standing where a comparable product prints a generated scouting report,
+  and the player's matches as shared `MatchCard`s. `GET /players/{id}`
+  answers 404 for absent and foreign alike.
+- **Compare leads with identity**: `MatchOut` carries the players its title
+  names (one grouped query) and each side card opens with the two sides'
+  portrait stacks facing each other across a "vs" slug. Identity, never a
+  ranking.
+- **The homepage hero is interactive twice over.** `HeroStage` gives the
+  arena pointer parallax and a cursor-following spotlight, and the ground
+  for hover-capable viewers is `hero-orbit.mp4` (provenance above): pointer
+  X drives `video.currentTime` through a soft spring, so the mouse swings
+  the camera around the arena. The generated arc is compositionally
+  asymmetric, so the scrub rests on the shot's symmetric frame (3.2 s of
+  5.04, picked by eye from its own frames) and reaches an equal span either
+  side; the lopsided head of the shot is never shown. Framer trap paid for
+  and recorded in the component: setting a `useSpring` follower directly is
+  version-ambiguous and silently did nothing, so both interactive
+  components drive the source motion values. React trap likewise: two
+  `<video>` branches in one slot must be keyed or React reuses the DOM node
+  and the browser ignores the swapped `<source>`.
+- **Small standing nits closed**: the ThemeToggle aria-label hydration
+  mismatch (the label is mounted-gated now), the rally chart's clipped
+  median label (top margin), `*.err` logs gitignored, and the players page
+  pluralises "1 match".
+- **The repository is renamed**: `github.com/MichaelYeh507/edgeball`,
+  decided and executed by the owner 2026-08-16; the old URL redirects, the
+  local remote is updated, and repo-identity references in README,
+  PRODUCT.md and the API title are updated. The local checkout directory
+  keeps its path until the owner renames it outside a session. The nav
+  wordmark is in the display voice under owner review.
+- **Higgsfield state**: the orbit take consumed the free generation; the
+  composer then priced the next at 45 credits, so the second planned shot
+  (a scroll push-in) is held pending the owner's credit check.
+
+One correction to this file's own record, found while staging the orbit
+asset: **`hero-loop.mp4` had never actually been committed.** The blanket
+`*.mp4` gitignore silently swallowed it, so the published homepage has been
+falling back to its poster since the hero shipped, and this file's "authored
+asset" language described an intention rather than the repository. The
+designed degradation is why nobody saw it. Both hero videos now carry
+explicit gitignore negations with the amended hard rule 4 justification
+commented beside them, and are tracked as of the 2026-08-16 evening commit.
+
+Tests **998 backend, 157 frontend**, each suite run alone.
+
 Updated again 2026-08-12, later the same day: rally segmentation built and
 measured, **Phase 2a closed** with one clip producing rallies, 3D trajectories
 and bounces as rows through the real job queue, and two findings that were not
@@ -330,15 +434,21 @@ file previously recorded as unmeasured.
 
 ## Resume here
 
-Rewritten 2026-08-14 as a handoff, again when Phase 4 closed, and again
-2026-08-15 after the design pass. Everything below this section is the record;
-this is what a new session needs to know before reading it.
+Rewritten 2026-08-14 as a handoff, again when Phase 4 closed, again
+2026-08-15 after the design pass, and again 2026-08-16 after the UI
+consistency pass and the players thread. Everything below this section is the
+record; this is what a new session needs to know before reading it.
 
-**Phases 0 through 5 are closed, the design pass has run, and
-`ball_detection_rate` now exists. The next work is Phase 6 publish.** `eval_runs` holds **66 rows**
-where it held zero: 58 plus the 8 candidate model rows added 2026-08-15 later
-night, which answered the swap question with no swap. Phase 4 was the checkpoint: stopping there leaves a
-defensible project, which is why it was built before the frontend.
+**Phases 0 through 5 are closed, every surface is on the design language,
+players are a real product surface with cited portraits, and the repository
+is `github.com/MichaelYeh507/edgeball`. The next work is Phase 6 publish.**
+`eval_runs` holds **66 rows**: 58 plus the 8 candidate model rows added
+2026-08-15 later night, which answered the swap question with no swap. The
+2026-08-16 digest entry above lists what the last session added: match
+thumbnails and player portraits as hotlinked citations, `match_players` and
+the player hero pages, compare identity headers, the interactive homepage and
+player heroes, and the rename. Phase 4 was the checkpoint: stopping there
+leaves a defensible project, which is why it was built before the frontend.
 
 **The product layer session, 2026-08-15 evening.** What changed, each verified
 through the running app rather than asserted:
@@ -364,8 +474,10 @@ through the running app rather than asserted:
   headline claims through `ClaimCard`. Signed out it shows no numbers at all,
   because anon reads return zero rows and hardcoded copy goes stale. Loading
   states are skeletons, deliberately unlike gated cards.
-- **The product is named Edgeball in the UI.** Repo, README and docs keep
-  tt-platform; renaming those is an open owner decision.
+- **The product is named Edgeball in the UI.** Repo, README and docs kept
+  tt-platform at the time; the owner decided the rename on 2026-08-16 and the
+  repository is now `github.com/MichaelYeh507/edgeball` (GitHub redirects the
+  old URL).
 - **Hard rule 4 was amended by the owner**: authored product assets at 10MB or
   less may be committed; corpus media, weights and `.env` stay banned. First
   asset: `frontend/public/ambient-arena.webp`, an arena still generated with
@@ -1748,7 +1860,9 @@ browser session but not against the transcript.
 ## Continuous integration
 
 **Green on a clean checkout, first run**, 2026-08-11. Repository published at
-`github.com/MichaelYeh507/tt-platform`, branch `main`, commit `f07a3f5`.
+`github.com/MichaelYeh507/tt-platform` (renamed to
+`github.com/MichaelYeh507/edgeball` 2026-08-16; the old URL redirects),
+branch `main`, commit `f07a3f5`.
 Workflow run 31535214109, every step succeeded including
 `pip install -r backend/requirements-ci.txt` on a clean ubuntu-latest runner.
 

@@ -55,7 +55,7 @@ async def lifespan(app: FastAPI):
 
 def create_app() -> FastAPI:
     app = FastAPI(
-        title="tt-platform",
+        title="edgeball",
         description=(
             "Table tennis broadcast analysis. Every rate returned here either "
             "carries a denominator and an interval or comes back gated."

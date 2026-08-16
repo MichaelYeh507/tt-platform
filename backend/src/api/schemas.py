@@ -243,6 +243,16 @@ class GatedClaimOut(BaseModel):
     rationale: str
 
 
+class PlayerInMatchOut(BaseModel):
+    """A player the match's source title names: identity header material."""
+
+    model_config = _FROM_DATACLASS
+    id: str
+    full_name: str
+    title_side: int
+    portrait_thumb_url: Optional[str]
+
+
 class MatchOut(BaseModel):
     """One broadcast, with what the pipeline produced inside it.
 
@@ -272,6 +282,7 @@ class MatchOut(BaseModel):
     trajectory_count: int
     frame_count: Optional[int]
     thumbnail_url: Optional[str]
+    players: list[PlayerInMatchOut]
 
 
 class VideoInMatchOut(BaseModel):
@@ -540,6 +551,14 @@ class PlayerOut(BaseModel):
     portrait_source_label: Optional[str]
     portrait_side: Optional[str]
     portrait_confirmed: bool
+    ittf_id: Optional[str]
+
+
+class PlayerDetailOut(BaseModel):
+    """One player with the matches whose source titles name them."""
+
+    player: PlayerOut
+    matches: list[MatchOut]
 
 
 class NoIntervalClaimOut(BaseModel):

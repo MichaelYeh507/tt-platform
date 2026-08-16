@@ -1,4 +1,4 @@
-# tt-platform
+# Edgeball
 
 *Rally structure and ball trajectories from table tennis broadcast footage, where every number the interface shows carries the denominator it was computed from.*
 
@@ -191,19 +191,20 @@ Requires Python 3.12, Node 20, a Postgres database, and an NVIDIA GPU for
 anything that touches the model.
 
 ```bash
-git clone https://github.com/MichaelYeh507/tt-platform.git
-cd tt-platform/backend && python -m venv .venv
+git clone https://github.com/MichaelYeh507/edgeball.git
+cd edgeball/backend && python -m venv .venv
 .venv/Scripts/activate      # .venv/bin/activate on Linux and macOS
 pip install -r requirements.txt   # see the note on CUDA wheels below
 ```
 
 Then copy `.env.example` to `.env`, fill in a Postgres connection string, apply
-`migrations/0001_init.sql`, `0002_rls.sql`, `0003_compute_percentiles.sql`,
-`0004_coordinate_frame_comments.sql` and `0005_detection_confidence_comments.sql`
-in that order, and run `python fetch.py` to rebuild the corpus from source refs.
+the numbered files in `migrations/` in order (`0001_init.sql` through
+`0009_portrait_sources.sql`; `0000_local_auth_shim.sql` is for a plain local
+Postgres only and must never reach Supabase), and run `python fetch.py` to
+rebuild the corpus from source refs.
 
 ```bash
-python -m pytest -q                        # 904 tests
+python -m pytest -q                        # 998 tests
 python -m src.worker.runner                # the job worker
 python scripts/run_phase4.py --dry-run     # the rally evaluation, writes nothing
 ```

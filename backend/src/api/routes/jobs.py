@@ -15,10 +15,10 @@ from __future__ import annotations
 from typing import Optional
 
 import psycopg
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from src.api.deps import db_cursor
-from src.api.schemas import JobsViewOut, PlayerOut
+from src.api.schemas import JobsViewOut, MatchOut, PlayerDetailOut, PlayerOut
 from src.api.services import jobs_view
 
 router = APIRouter(tags=["operations"])
@@ -52,3 +52,21 @@ def list_players(cur: psycopg.Cursor = Depends(db_cursor)) -> list:
     because a title carries no spatial fact.
     """
     return [PlayerOut.model_validate(p) for p in jobs_view.list_players(cur)]
+
+
+@router.get("/players/{player_id}", response_model=PlayerDetailOut)
+def get_player(
+    player_id: str, cur: psycopg.Cursor = Depends(db_cursor)
+) -> PlayerDetailOut:
+    """One player and the matches whose source titles name them.
+
+    404 for absent and for someone else's alike: RLS filters the lookup, and
+    distinguishing the two would make this an oracle for which players exist.
+    """
+    detail = jobs_view.player_detail(cur, player_id)
+    if detail is None:
+        raise HTTPException(status_code=404, detail="no such player")
+    return PlayerDetailOut(
+        player=PlayerOut.model_validate(detail.player),
+        matches=[MatchOut.model_validate(m) for m in detail.matches],
+    )
