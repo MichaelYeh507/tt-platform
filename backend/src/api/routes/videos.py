@@ -33,8 +33,9 @@ from fastapi.responses import StreamingResponse
 
 from src.api.auth import Identity
 from src.api.deps import current_identity, db_cursor
-from src.api.schemas import BallTrackOut, MediaTicketOut, VideoOut
+from src.api.schemas import BallTrackOut, MediaTicketOut, PoseTrackOut, VideoOut
 from src.api.services import ball_track as ball_track_service
+from src.api.services import pose_track as pose_track_service
 from src.api.services import media_tickets
 from src.api.services.labeling import label_window
 
@@ -111,6 +112,29 @@ def get_ball_track(
     if track is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "no such video")
     return BallTrackOut.model_validate(track)
+
+
+@router.get("/{video_id}/pose-track", response_model=PoseTrackOut)
+def get_pose_track(
+    video_id: str,
+    from_frame: int = Query(0, ge=0, description="inclusive"),
+    to_frame: int = Query(..., ge=0, description="inclusive"),
+    cur: psycopg.Cursor = Depends(db_cursor),
+) -> PoseTrackOut:
+    """Per frame player poses over one window of footage, for the skeleton
+    overlay. Same contract as the ball track: a frame with no pose is absent
+    and stays absent, the window is capped and a wider request answers 422
+    rather than truncating, and the counts in the payload are never divided.
+    Joint heatmap scores travel untransformed and are not probabilities."""
+    try:
+        track = pose_track_service.pose_track(cur, video_id, from_frame, to_frame)
+    except ValueError as exc:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)
+        ) from exc
+    if track is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "no such video")
+    return PoseTrackOut.model_validate(track)
 
 
 def _source_ref_for_ticketed_video(video_id: str) -> Optional[str]:

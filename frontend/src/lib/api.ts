@@ -167,6 +167,13 @@ export interface Trajectory {
   /** Points beneath the floor. Not clipped away; drawn and counted. */
   n_below_floor: number;
   n_points: number;
+  /**
+   * This rally's detected bounce frames, in order. The viewer breaks the
+   * drawn line at these real contacts and at frame gaps, so a detector jump
+   * renders as a stray point rather than a false stroke. The points are
+   * untouched: this changes what gets connected, never what exists.
+   */
+  bounce_frames: number[];
 }
 
 /**
@@ -237,6 +244,49 @@ export interface BallTrack {
   n_frames_with_a_point: number;
   n_bounces_without_a_pixel: number;
   /** How many detect runs the window drew from. More than one is provenance. */
+  n_jobs: number;
+}
+
+/**
+ * One person on one frame, as the pose model emitted them.
+ *
+ * `keypoints` is 17 entries of `[x_px, y_px, heatmap_score]` in COCO order.
+ * The heatmap score is **not a probability**: unbounded, sometimes negative,
+ * and untransformed on purpose. Nothing here thresholds it, because which
+ * joints to draw at which score is a display decision nothing has measured.
+ */
+export interface PosePerson {
+  person_idx: number;
+  score: number;
+  keypoints: [number, number, number][];
+}
+
+export interface PoseFrame {
+  frame_idx: number;
+  people: PosePerson[];
+}
+
+/**
+ * One window of per frame poses, for the skeleton overlay.
+ *
+ * Same contract as `BallTrack`: an absent frame stays absent, and
+ * `n_frames_with_a_pose` over `n_frames_requested` is coverage of what the
+ * model emitted, never divided, because a ratio here would read as an
+ * accuracy nothing has measured (`stroke_side_accuracy` is gated at 200
+ * labels with zero).
+ */
+export interface PoseTrack {
+  video_id: string;
+  source_ref: string;
+  fps: number | null;
+  width: number | null;
+  height: number | null;
+  from_frame: number;
+  to_frame: number;
+  frames: PoseFrame[];
+  n_frames_requested: number;
+  n_frames_with_a_pose: number;
+  n_people: number;
   n_jobs: number;
 }
 
@@ -434,6 +484,11 @@ export const api = {
   ballTrack: (videoId: string, fromFrame: number, toFrame: number) =>
     request<BallTrack>(
       `/videos/${videoId}/ball-track?from_frame=${fromFrame}&to_frame=${toFrame}`,
+    ),
+
+  poseTrack: (videoId: string, fromFrame: number, toFrame: number) =>
+    request<PoseTrack>(
+      `/videos/${videoId}/pose-track?from_frame=${fromFrame}&to_frame=${toFrame}`,
     ),
 
   listJobs: (status?: string) =>

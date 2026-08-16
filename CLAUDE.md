@@ -161,7 +161,8 @@ backend/tests/               pytest
 frontend/src/app/dashboard/  all ten routes per spec §9
 frontend/src/components/     Claim.tsx is the one that renders a measurement
 frontend/src/components/charts/  ChartFrame takes `n` as a required prop
-frontend/src/components/ui/  the primitive layer: Card, Button, Badge, Stat
+frontend/src/components/ui/  the primitive layer: Card, Button, Badge, Stat,
+                             Skeleton, AmbientBackdrop, and the motion pair
 frontend/src/lib/claim.ts    the measured | gated | no_interval union
 frontend/src/lib/overlay.ts  the ball overlay arithmetic, with no canvas in it
 ```
@@ -283,7 +284,11 @@ Write tests alongside the code that produces numbers, not afterward.
 10. Stroke classifier including the facing-away left/right swap
 11. Routes, auth, RLS
 
-The original target was 60 to 80. **931 backend and 107 frontend as of 2026-08-15**, 904 and 30 at the Phase 5 close, 840 at the Phase 4 close
+The original target was 60 to 80. **965 backend and 120 frontend as of
+2026-08-15 night**, after the pose pipeline shipped end to end and the 3D
+scene gained contact segmentation; 940 after the pose engine alone, 931
+earlier that day,
+904 and 30 at the Phase 5 close, 840 at the Phase 4 close
 and 412 at the Phase 2a close, and the target is
 retired rather than restated: it was a floor for "enough tests exist", and items
 3, 6, 8 and 9 turned out to need many small cases each rather than one. Do not

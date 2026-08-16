@@ -7,6 +7,40 @@ document in this repo.
 Rewritten 2026-08-14 when Phase 4 closed and the README was written. The version
 it replaces described a world with an empty `eval_runs` and no harness.
 
+**Superseded again 2026-08-15 night; read this block first.** Poses ship end
+to end: engine, migration 0006 (applied to main), worker handler, a full run
+over all produced rally spans (**finished: 242 of 242 succeeded, 0 failed,
+133,992 pose rows, worker stopped**), the `pose-track`
+route, and skeletons drawn on the footage with the K toggle. The 3D scene
+breaks at real bounces and frame gaps with strays drawn as points, and the
+owner still finds it not presentable. The b2/wasb measurement has since run,
+2026-08-15 later night: neither separates from b0 at the seeded 5 px (b2
+88.35, wasb 86.60, b0 87.88, intervals overlapping), so **no swap** and the
+remaining lever is the owner's open bounded-rejection decision. Details in
+PROJECT-STATE beside ball_detection_rate.
+Three match page variants sit on the MagicPath canvas under Court Under
+Lights; the owner leans V2, asked for and received V3 (stage plus honest
+analytics rail); the pick and the port under the claim guard are the open
+design work. The 21st MCP is configured in `.mcp.json` with the key set at
+user level and connects on the next session start. Servers run detached with
+logs: uvicorn on 8000 **without reload** (restart it after backend changes;
+this bit once), next dev on 3000, `backend/api-server.log` and
+`frontend/dev-server.log`. Tests 965 backend, 120 frontend. Check
+`git status`: several staged-line batches may be uncommitted.
+
+**Partially superseded 2026-08-15 evening.** Of the three things the START HERE
+section names, the visual layer is largely done rather than pending: the
+material treatment was designed on the MagicPath canvas, approved, and ported
+into the Card primitives with the claim guard held. Also new since this file
+was written: a homepage at `/`, coach first nav, visible video transport
+controls, the product named **Edgeball** in the UI only, hard rule 4 amended
+for authored product assets, the `ambient-arena.webp` backdrop, the torchvision
+pose engine built with wiring outstanding, and fal.ai video generation
+researched and deferred with the script at `backend/scripts/fal_generate.py`.
+Backend tests 940, frontend 107. The 3D scene section below is unchanged and
+still current. Read the product layer session block in `PROJECT-STATE.md`
+before this file's own priorities.
+
 ---
 
 Continuing the table tennis broadcast analysis platform. Repo is at

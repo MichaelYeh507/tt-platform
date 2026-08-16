@@ -34,6 +34,7 @@ import {
   Layers,
   Pause,
   PauseCircle,
+  PersonStanding,
   Play,
   SkipBack,
   SkipForward,
@@ -45,6 +46,7 @@ import type { BallTrack, Rally } from "@/lib/api";
 import { adjacentSpan, type Span } from "@/lib/overlay";
 import { formatTimecode, frameToTime } from "@/lib/frames";
 import { useBallTrack } from "@/lib/useBallTrack";
+import { usePoseTrack } from "@/lib/usePoseTrack";
 
 function Readout({
   label,
@@ -96,9 +98,12 @@ export function VideoStage({
     bouncesInView: 0,
     insideRally: false,
     stepPx: null,
+    peopleOnFrame: 0,
   });
   const [showOverlay, setShowOverlay] = useState(true);
+  const [showSkeleton, setShowSkeleton] = useState(true);
   const { track, loading } = useBallTrack(videoId, state.frame);
+  const { track: poseTrack } = usePoseTrack(videoId, state.frame, showSkeleton);
 
   // The callback identity has to be stable or the draw loop tears down and
   // rebuilds on every report, which is a subscription churn at 12 Hz.
@@ -110,6 +115,7 @@ export function VideoStage({
           && previous.bouncesInView === next.bouncesInView
           && previous.insideRally === next.insideRally
           && previous.stepPx === next.stepPx
+          && previous.peopleOnFrame === next.peopleOnFrame
           ? previous
           : next,
       );
@@ -233,6 +239,10 @@ export function VideoStage({
           event.preventDefault();
           setShowOverlay((on) => !on);
           break;
+        case "k":
+          event.preventDefault();
+          setShowSkeleton((on) => !on);
+          break;
       }
     };
     window.addEventListener("keydown", onKey);
@@ -254,9 +264,11 @@ export function VideoStage({
             <BallOverlay
               videoRef={videoRef}
               track={track}
+              poses={poseTrack}
               spans={spans}
               fps={fps}
               enabled={showOverlay}
+              showSkeleton={showSkeleton}
               onFrame={onFrame}
             />
 
@@ -405,11 +417,22 @@ export function VideoStage({
             <Crosshair className="size-3" aria-hidden />
             Overlay
           </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={showSkeleton ? "active" : "secondary"}
+            aria-pressed={showSkeleton}
+            title="Player skeletons  K"
+            onClick={() => setShowSkeleton(!showSkeleton)}
+          >
+            <PersonStanding className="size-3.5" aria-hidden />
+            Skeleton
+          </Button>
         </div>
       )}
 
       {/* The strip. Counts, never a rate. */}
-      <div className="grid grid-cols-2 gap-4 border-t border-line bg-surface-1 px-4 py-3 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-4 border-t border-line bg-surface-1 px-4 py-3 sm:grid-cols-3 lg:grid-cols-6">
         <Readout label="Rally">
           {selected ? `${selected.source_ref} · ${selected.start_frame}` : "none"}
         </Readout>
@@ -436,6 +459,24 @@ export function VideoStage({
             "-"
           )}
         </Readout>
+        {/* Counts, never divided, same as the detection pair above. */}
+        <Readout
+          label="People on frame"
+          tone={state.peopleOnFrame > 0 ? "normal" : "quiet"}
+        >
+          {showSkeleton
+            ? state.peopleOnFrame > 0
+              ? state.peopleOnFrame
+              : poseTrack && poseTrack.n_frames_with_a_pose > 0
+                ? "0"
+                : "no pose run here"
+            : "skeletons off"}
+        </Readout>
+        <Readout label="Posed in window" tone="quiet">
+          {poseTrack
+            ? `${poseTrack.n_frames_with_a_pose.toLocaleString()} of ${poseTrack.n_frames_requested.toLocaleString()} frames`
+            : "-"}
+        </Readout>
       </div>
 
       {/* Discoverable rather than secret. An analysis tool whose shortcuts are
@@ -449,6 +490,7 @@ export function VideoStage({
           ["arrows", "second"],
           ["[ ]", "rally"],
           ["O", "overlay"],
+          ["K", "skeleton"],
         ].map(([keys, what]) => (
           <span key={keys} className="inline-flex items-center gap-1.5">
             <kbd className="rounded border border-line bg-fill px-1.5 py-0.5 font-mono text-[10px] text-ink-muted">
@@ -480,7 +522,14 @@ export function VideoStage({
         <em>correct</em> is{" "}
         <code className="font-mono">ball_detection_rate</code>, gated at 0 of 500
         labels. The two counts above are coverage and are not divided, because
-        their ratio would read as that gated number.
+        their ratio would read as that gated number. The skeletons are the pose
+        model&apos;s own output, drawn joint for joint with no smoothing and no
+        score threshold; they appear only where a pose job has run, they are
+        not gated to rally spans because a detected person is checkable by eye
+        in a way a ball marker is not, and nothing derived from them is a
+        measurement while{" "}
+        <code className="font-mono">stroke_side_accuracy</code> sits at 0 of its
+        200 labels.
       </p>
     </div>
   );

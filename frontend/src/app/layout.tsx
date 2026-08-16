@@ -14,7 +14,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "tt-platform",
+  title: "Edgeball",
   description:
     "Table tennis broadcast analysis. Every rate carries a denominator or is "
     + "returned gated.",

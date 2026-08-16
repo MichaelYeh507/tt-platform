@@ -360,6 +360,12 @@ class Trajectory:
     # physical impossibility, countable without any ground truth.
     n_below_floor: int
     n_points: int
+    # Frame indices of this rally's detected bounces, in order. The viewer
+    # breaks the drawn line at these contacts, so a detector jump renders as a
+    # stray point rather than a false stroke across the scene. The points
+    # themselves are untouched: this changes what gets connected, not what
+    # exists. Added 2026-08-15.
+    bounce_frames: list[int] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -407,8 +413,25 @@ def trajectories_in(cur: psycopg.Cursor, match_id: str,
         (match_id, limit),
     )
 
+    rows = cur.fetchall()
+
+    # Each rally's bounce frames, one query for the page rather than one per
+    # path. The viewer splits drawn lines at these contacts; see Trajectory.
+    bounce_frames_by_rally: dict[str, list[int]] = {}
+    rally_ids = [str(row[1]) for row in rows]
+    if rally_ids:
+        cur.execute(
+            "select rally_id, frame_idx from bounces "
+            "where rally_id = any(%s::uuid[]) order by rally_id, frame_idx",
+            (rally_ids,),
+        )
+        for rally_id, frame_idx in cur.fetchall():
+            bounce_frames_by_rally.setdefault(str(rally_id), []).append(
+                int(frame_idx)
+            )
+
     trajectories: list[Trajectory] = []
-    for row in cur.fetchall():
+    for row in rows:
         points = []
         below = 0
         for raw in row[4] or []:
@@ -429,6 +452,7 @@ def trajectories_in(cur: psycopg.Cursor, match_id: str,
                 id=str(row[0]), rally_id=str(row[1]), source_ref=row[2],
                 start_frame=row[3], points=points,
                 n_below_floor=below, n_points=len(points),
+                bounce_frames=bounce_frames_by_rally.get(str(row[1]), []),
             )
         )
 

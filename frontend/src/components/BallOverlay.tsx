@@ -25,13 +25,15 @@
 
 import { useCallback, useEffect, useRef } from "react";
 
-import type { BallPoint, BallTrack } from "@/lib/api";
+import type { BallPoint, BallTrack, PoseFrame, PoseTrack } from "@/lib/api";
 import { timeToFrame } from "@/lib/frames";
 import {
   BOUNCE_HOLD_FRAMES,
+  SKELETON_EDGES,
   activeBounces,
   fitContain,
   indexByFrame,
+  indexPosesByFrame,
   insideSpan,
   pointAtFrame,
   project,
@@ -48,6 +50,9 @@ function tokens(element: HTMLElement) {
     trail: style.getPropertyValue("--overlay-trail").trim() || "#22d3ee",
     bounce: style.getPropertyValue("--overlay-bounce").trim() || "#fbbf24",
     halo: style.getPropertyValue("--overlay-halo").trim() || "rgba(0,0,0,.55)",
+    skeleton:
+      style.getPropertyValue("--overlay-skeleton").trim()
+      || "rgba(238,241,246,.85)",
   };
 }
 
@@ -76,19 +81,35 @@ export interface OverlayFrameState {
    * belongs to the project owner.
    */
   stepPx: number | null;
+  /** People the pose model emitted on this frame; 0 where no pose job ran. */
+  peopleOnFrame: number;
 }
 
 export function BallOverlay({
   videoRef,
   track,
+  poses = null,
   spans,
   fps,
   enabled = true,
+  showSkeleton = true,
   onFrame,
 }: {
   videoRef: React.RefObject<HTMLVideoElement | null>;
   /** The window covering the current playhead, or null while it loads. */
   track: BallTrack | null;
+  /**
+   * The pose window covering the playhead, or null. Drawn on the same canvas
+   * and the same clock as the ball, because a second frame callback loop
+   * would double the per frame work to draw on the same footage.
+   *
+   * **Skeletons are not gated to rally spans, and the asymmetry is
+   * deliberate.** The ball gate exists because the detector never declines to
+   * answer, so its marker between points asserts a ball where there is none.
+   * A pose above the engine's person filter asserts a person, which a viewer
+   * can check by eye, and coverage is already bounded by where pose jobs ran.
+   */
+  poses?: PoseTrack | null;
   /**
    * The rally spans produced for this video. The overlay draws only inside one.
    *
@@ -99,6 +120,7 @@ export function BallOverlay({
   spans: Span[];
   fps: number;
   enabled?: boolean;
+  showSkeleton?: boolean;
   /**
    * Called as playback moves, throttled. Deliberately not called per frame:
    * at 50 fps a React state update per frame is fifty renders a second of a
@@ -114,6 +136,11 @@ export function BallOverlay({
   useEffect(() => {
     byFrame.current = indexByFrame(track?.points ?? []);
   }, [track]);
+
+  const posesByFrame = useRef<Map<number, PoseFrame>>(new Map());
+  useEffect(() => {
+    posesByFrame.current = indexPosesByFrame(poses?.frames ?? []);
+  }, [poses]);
 
   const draw = useCallback(
     (mediaTime: number) => {
@@ -137,13 +164,60 @@ export function BallOverlay({
       context.setTransform(ratio, 0, 0, ratio, 0, 0);
       context.clearRect(0, 0, box.width, box.height);
 
-      if (!enabled || !track) return;
+      if ((!enabled || !track) && (!showSkeleton || !poses)) return;
 
-      const sourceWidth = video.videoWidth || track.width || 1920;
-      const sourceHeight = video.videoHeight || track.height || 1080;
+      const sourceWidth =
+        video.videoWidth || track?.width || poses?.width || 1920;
+      const sourceHeight =
+        video.videoHeight || track?.height || poses?.height || 1080;
       const fit = fitContain(sourceWidth, sourceHeight, box.width, box.height);
       const frame = timeToFrame(mediaTime, fps);
       const colour = tokens(canvas);
+
+      // ---- skeletons, under everything else --------------------------------
+      // Not gated to rally spans; see the `poses` prop note for the asymmetry.
+      // No joint score threshold either: the heatmap scores are not
+      // probabilities and no cut has been measured, so every emitted joint is
+      // drawn and the caption says whose output this is.
+      let peopleOnFrame = 0;
+      if (showSkeleton) {
+        const poseFrame = posesByFrame.current.get(frame);
+        if (poseFrame) {
+          peopleOnFrame = poseFrame.people.length;
+          context.lineCap = "round";
+          context.lineJoin = "round";
+          for (const person of poseFrame.people) {
+            const joints = person.keypoints.map(([x, y]) =>
+              project({ x_px: x, y_px: y }, fit),
+            );
+            // Halo pass first, so the bones hold against a bright table.
+            for (const pass of [
+              { colour: colour.halo, width: 4, alpha: 0.6 },
+              { colour: colour.skeleton, width: 1.5, alpha: 0.9 },
+            ]) {
+              context.strokeStyle = pass.colour;
+              context.lineWidth = pass.width;
+              context.globalAlpha = pass.alpha;
+              context.beginPath();
+              for (const [a, b] of SKELETON_EDGES) {
+                context.moveTo(joints[a].x, joints[a].y);
+                context.lineTo(joints[b].x, joints[b].y);
+              }
+              context.stroke();
+            }
+            context.globalAlpha = 0.9;
+            context.fillStyle = colour.skeleton;
+            for (const at of joints) {
+              context.beginPath();
+              context.arc(at.x, at.y, 2, 0, Math.PI * 2);
+              context.fill();
+            }
+          }
+          context.globalAlpha = 1;
+        }
+      }
+
+      if (!enabled || !track) return;
 
       const index = byFrame.current;
       const rally = insideSpan(spans, frame);
@@ -160,6 +234,7 @@ export function BallOverlay({
             bouncesInView: 0,
             insideRally: false,
             stepPx: null,
+            peopleOnFrame,
           });
         }
         return;
@@ -248,10 +323,11 @@ export function BallOverlay({
           bouncesInView: activeBounces(track.bounces, frame).length,
           insideRally: true,
           stepPx: stepIntoFrame(index, frame),
+          peopleOnFrame,
         });
       }
     },
-    [videoRef, track, spans, fps, enabled, onFrame],
+    [videoRef, track, poses, spans, fps, enabled, showSkeleton, onFrame],
   );
 
   useEffect(() => {

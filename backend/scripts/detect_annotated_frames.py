@@ -17,6 +17,17 @@ number the ordinary pipeline would not have produced. That is deliberate: a
 bespoke scorer would be measuring a code path the product does not use.
 
 Nothing is written to `eval_runs` here. This only makes the evidence exist.
+
+**`--model` added 2026-08-15 for the b2/wasb measurement.** Coverage is per
+model: a frame detected by `segformerpp_b0` is still uncovered for
+`segformerpp_b2`, because the point is to measure each model over the same
+annotated frames. A job's model is `config->>'model_name'`, defaulting to
+`segformerpp_b0` for every job queued before the key existed, and the jobs
+queued here always carry it explicitly so the default cannot drift under them.
+
+Usage:
+    TTHQ_ANN_DIR=... python scripts/detect_annotated_frames.py \
+        [--model segformerpp_b2] [--dry-run]
 """
 
 from __future__ import annotations
@@ -49,6 +60,13 @@ MARGIN = 2
 # sequentially is far cheaper, so a short gap is not worth splitting a job over.
 BRIDGE_FRAMES = 50
 
+# `handlers.py` falls back to this when a detect job's config carries no
+# model_name, so every detect job that predates the key ran this model.
+DEFAULT_MODEL = "segformerpp_b0"
+
+# The three the engine accepts, per `BallDetectorEngine`. Never vitpose.
+MODELS = ("segformerpp_b0", "segformerpp_b2", "wasb")
+
 
 def annotated_frames(ann_dir: Path, source: str) -> list[int]:
     df = pd.read_csv(ann_dir / f"{source}_cut_keypoints.csv", sep=";", header=1)
@@ -56,12 +74,13 @@ def annotated_frames(ann_dir: Path, source: str) -> list[int]:
     return sorted(int(f) for f in visible)
 
 
-def already_detected(cur, source: str) -> set[int]:
+def already_detected(cur, source: str, model: str) -> set[int]:
     cur.execute(
         "select distinct d.frame_idx from detections d "
         "join jobs j on j.id = d.job_id join videos v on v.id = j.video_id "
-        "where j.kind = 'detect' and v.source_ref = %s",
-        (source,),
+        "where j.kind = 'detect' and v.source_ref = %s "
+        "and coalesce(j.config->>'model_name', %s) = %s",
+        (source, DEFAULT_MODEL, model),
     )
     return {row[0] for row in cur.fetchall()}
 
@@ -82,8 +101,8 @@ def ranges_for(frames: list[int]) -> list[tuple[int, int]]:
     return [(a, b) for a, b in out]
 
 
-def existing_job(cur, video_id: str, start: int, end: int) -> str | None:
-    """A detect job already queued or run over exactly this range.
+def existing_job(cur, video_id: str, start: int, end: int, model: str) -> str | None:
+    """A detect job already queued or run over exactly this range and model.
 
     Matched on the config's own frame range, the same rule `run_2b.py` uses, so
     re-running this script queues nothing twice.
@@ -94,7 +113,11 @@ def existing_job(cur, video_id: str, start: int, end: int) -> str | None:
     )
     for job_id, config in cur.fetchall():
         config = config or {}
-        if config.get("start_frame") == start and config.get("end_frame") == end:
+        if (
+            config.get("start_frame") == start
+            and config.get("end_frame") == end
+            and config.get("model_name", DEFAULT_MODEL) == model
+        ):
             return str(job_id)
     return None
 
@@ -107,6 +130,12 @@ def main() -> int:
     ann_dir = Path(ann_raw)
 
     dry_run = "--dry-run" in sys.argv
+    model = DEFAULT_MODEL
+    if "--model" in sys.argv:
+        model = sys.argv[sys.argv.index("--model") + 1]
+    if model not in MODELS:
+        print(f"unknown model {model!r}; one of {', '.join(MODELS)}")
+        return 2
 
     from dotenv import load_dotenv
 
@@ -124,10 +153,11 @@ def main() -> int:
             video_id = str(row[0])
 
             annotated = annotated_frames(ann_dir, source)
-            have = already_detected(cur, source)
+            have = already_detected(cur, source, model)
             missing = [f for f in annotated if f not in have]
             if not missing:
-                print(f"{source}: all {len(annotated)} annotated frames covered")
+                print(f"{source}: all {len(annotated)} annotated frames "
+                      f"covered by {model}")
                 continue
 
             spans = ranges_for(missing)
@@ -139,7 +169,7 @@ def main() -> int:
             )
 
             for start, end in spans:
-                found = existing_job(cur, video_id, start, end)
+                found = existing_job(cur, video_id, start, end, model)
                 if found:
                     skipped += 1
                     continue
@@ -147,7 +177,11 @@ def main() -> int:
                     cur.execute(
                         "insert into jobs (video_id, kind, config) "
                         "values (%s, 'detect', %s)",
-                        (video_id, json.dumps({"start_frame": start, "end_frame": end})),
+                        (video_id, json.dumps({
+                            "start_frame": start,
+                            "end_frame": end,
+                            "model_name": model,
+                        })),
                     )
                 queued += 1
 
@@ -155,8 +189,8 @@ def main() -> int:
             conn.commit()
 
     print()
-    print(f"{'would queue' if dry_run else 'queued'}: {queued} detect jobs, "
-          f"{frames_total} frames")
+    print(f"{'would queue' if dry_run else 'queued'}: {queued} detect jobs "
+          f"for {model}, {frames_total} frames")
     if skipped:
         print(f"already queued for the same range: {skipped}")
     print(f"about {frames_total * 0.267 / 60:.1f} minutes of inference on AC power")

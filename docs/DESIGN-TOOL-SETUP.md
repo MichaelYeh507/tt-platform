@@ -11,6 +11,23 @@ whichever tool is in use. Only section 1 changes.
 
 ## 1. Which tool, and the two that did not work
 
+**Status 2026-08-15 night: three match page variants are on the canvas**,
+built under the Court Under Lights north star recorded in `DESIGN.md`:
+`Match Page Broadcast Rail` (evolution), `Match Page Under the Lights` (full
+bleed immersion, the owner's lean), and `Match Page V3 Stage and Rail` (V2's
+stage bounded left, an honest analytics rail right: real rally durations,
+real bounce map with off-table counted not clamped, one measured and one
+gated claim card). All three carry real database rows. Open: the owner's
+pick, then the port under the guards below.
+
+**Status 2026-08-15 evening: the evidence pass ran and landed.** Two frames
+live on the canvas in "My First Project", `Evidence Page Current` and
+`Evidence Page Material`, both fed the real 58 `eval_runs` rows. The owner
+approved the material frame and it is ported into `components/ui/card.tsx` and
+`globals.css`; the guards below were applied and held. What remains for the
+tool is the match page redesign and the sweep of the remaining hand built
+panels.
+
 **Chosen 2026-08-15: MagicPath, through the `magicpath-ai` CLI.**
 
 Installed as an agent skill:
@@ -215,7 +232,9 @@ the interval method label. Design three visually distinct states:
   median boundary offset       +12.0 frames  n = 93  [8, 15]  order statistic
   bounce placement accuracy    GATED   0 of 150 labels
   stroke side accuracy         GATED   0 of 200 labels
-  ball detection rate          GATED   0 of 500 labels
+  ball detection rate          0.879   1305 / 1485  [0.861, 0.894]  95% Wilson
+                               (measured 2026-08-15; this line said GATED 0 of
+                               500 until then)
   242 rallies · 136 bounces on the table, 31 excluded off table
   4 matches · 45 jobs, 5 failed · 6.19 hours of wall clock
 ```

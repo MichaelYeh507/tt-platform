@@ -58,10 +58,10 @@ export function DashboardNav() {
     <header className="sticky top-0 z-40 border-b border-line bg-surface-0/80 backdrop-blur-md /80">
       <div className="mx-auto flex h-14 max-w-7xl items-center gap-1 px-4 sm:px-6">
         <Link
-          href="/dashboard/matches"
+          href="/"
           className="mr-3 shrink-0 font-mono text-sm font-semibold tracking-tight"
         >
-          tt<span className="text-ink-faint">-</span>platform
+          Edge<span className="text-accent">ball</span>
         </Link>
 
         <nav className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto">

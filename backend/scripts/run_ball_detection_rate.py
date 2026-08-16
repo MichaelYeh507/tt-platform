@@ -25,8 +25,24 @@ available. Cherry picking only works when the alternatives are hidden.
 database, so the rate describes the same detector output the product renders.
 `scripts/detect_annotated_frames.py` is what makes the coverage exist.
 
+**`--model` added 2026-08-15 for the b2/wasb comparison.** The protocol is
+identical for every model: same frozen label and frame sets, same 5 px headline,
+same ladder, same newest-job-wins rule applied within that model's own detect
+jobs. Two things differ per row and both are deliberate:
+
+  - **Only the default model writes the stratum-null rows.** `pooled_claims`
+    serves the newest stratum-null row per metric as the product's headline
+    claim, and the headline must describe the detector whose output the product
+    renders. A candidate model's rows carry `model=<name>` in their stratum, so
+    they are on the evidence surface without impersonating the product.
+  - **`tolerance_fixed_after_the_ladder_was_computed` is False for candidates**,
+    because for them it is true in the right order for once: the 5 px headline
+    was inherited from the b0 protocol, fixed before any candidate ladder
+    existed.
+
 Usage:
-    TTHQ_ANN_DIR=... python scripts/run_ball_detection_rate.py [--dry-run]
+    TTHQ_ANN_DIR=... python scripts/run_ball_detection_rate.py \
+        [--model segformerpp_b2] [--dry-run]
 """
 
 from __future__ import annotations
@@ -59,6 +75,13 @@ TOLERANCES_PX = (2, 5, 10, 20)
 # About one ball diameter. See the module note, including the disclosure that
 # this was fixed after the ladder was computed.
 HEADLINE_TOLERANCE_PX = 5
+
+# `handlers.py` falls back to this when a detect job's config carries no
+# model_name, so every detect job that predates the key ran this model.
+DEFAULT_MODEL = "segformerpp_b0"
+
+# The three the engine accepts, per `BallDetectorEngine`. Never vitpose.
+MODELS = ("segformerpp_b0", "segformerpp_b2", "wasb")
 
 LABEL_SET_NAME = "TTHQ ball centres, videos 01, 03 and 10"
 FRAME_SET_NAME = "ball_detection_rate, TTHQ annotated frames on 01, 03, 10"
@@ -94,12 +117,14 @@ def annotations(ann_dir: Path) -> dict[str, dict[int, tuple[float, float]]]:
     return out
 
 
-def detections(cur) -> dict[tuple[str, int], tuple[float, float]]:
-    """One position per (source, frame), newest detect job wins.
+def detections(cur, model: str) -> dict[tuple[str, int], tuple[float, float]]:
+    """One position per (source, frame) from `model`'s jobs, newest job wins.
 
     The same rule the overlay uses. Several of these videos carry overlapping
     detect jobs, so without it a frame has more than one opinion and the join
-    silently multiplies.
+    silently multiplies. Filtered to one model's jobs, because a comparison
+    that lets the newest job win across models measures whichever model ran
+    last rather than any of them.
     """
     cur.execute(
         """
@@ -110,11 +135,12 @@ def detections(cur) -> dict[tuple[str, int], tuple[float, float]]:
           join videos v on v.id = j.video_id
          where j.kind = 'detect'
            and v.source_ref = any(%s)
+           and coalesce(j.config->>'model_name', %s) = %s
            and d.x_px is not null and d.y_px is not null
          order by v.source_ref, d.frame_idx,
                   j.started_at desc nulls last, j.id desc
         """,
-        (list(SOURCES),),
+        (list(SOURCES), DEFAULT_MODEL, model),
     )
     return {(s, int(f)): (float(x), float(y)) for s, f, x, y in cur.fetchall()}
 
@@ -194,6 +220,12 @@ def main() -> int:
         return 2
 
     dry_run = "--dry-run" in sys.argv
+    model = DEFAULT_MODEL
+    if "--model" in sys.argv:
+        model = sys.argv[sys.argv.index("--model") + 1]
+    if model not in MODELS:
+        print(f"unknown model {model!r}; one of {', '.join(MODELS)}")
+        return 2
 
     from dotenv import load_dotenv
 
@@ -216,7 +248,7 @@ def main() -> int:
             print(f"refusing: {contaminated} are in the TTHQ train split")
             return 1
 
-        found = detections(cur)
+        found = detections(cur, model)
         pairs = [
             (source, frame, math.dist(point, found[(source, frame)]))
             for source, frames in ann.items()
@@ -225,9 +257,10 @@ def main() -> int:
         ]
         n = len(pairs)
         total = sum(len(f) for f in ann.values())
-        print(f"annotated frames {total}, with a detection {n}")
+        print(f"model {model}: annotated frames {total}, with a detection {n}")
         if n == 0:
-            print("no overlap. Run scripts/detect_annotated_frames.py first")
+            print("no overlap. Run scripts/detect_annotated_frames.py "
+                  f"--model {model} first")
             return 1
 
         ladder = {
@@ -256,21 +289,40 @@ def main() -> int:
                         str(tol): sum(1 for _, _, e in subset if e <= tol)
                         for tol in TOLERANCES_PX
                     },
-                    "tolerance_fixed_after_the_ladder_was_computed": True,
+                    # True only for the default model, whose ladder existed
+                    # before 5 px was chosen. For a candidate the order is
+                    # finally right: the headline was inherited, fixed before
+                    # this model's ladder was ever computed.
+                    "tolerance_fixed_after_the_ladder_was_computed":
+                        model == DEFAULT_MODEL,
                     "tolerance_rationale": (
                         "about one ball diameter; a 40 mm ball measures 3.5 to 9 px "
                         "on this footage through each video's homography"
                     ),
                     "denominator_is_model_chosen": False,
                     "ground_truth": "TTHQ ball centres, flag 2 only",
+                    "model": model,
                 },
             )
 
-        built = [(rows_for(pairs, None), None)]
+        # Only the default model writes the stratum-null row, because
+        # `pooled_claims` serves the newest stratum-null row per metric as the
+        # product's headline claim and the headline must describe the detector
+        # the product actually renders. Candidates go in under a model stratum.
+        if model == DEFAULT_MODEL:
+            pooled_stratum = None
+            source_stratum = lambda s: s  # noqa: E731
+        else:
+            pooled_stratum = f"model={model}"
+            source_stratum = lambda s: f"model={model},source={s}"  # noqa: E731
+
+        built = [(rows_for(pairs, pooled_stratum), pooled_stratum)]
         for source in sorted(ann):
             subset = [p for p in pairs if p[0] == source]
             if subset:
-                built.append((rows_for(subset, source), source))
+                built.append(
+                    (rows_for(subset, source_stratum(source)), source)
+                )
 
         print()
         print(f"  ladder over all {n}: " + ", ".join(
@@ -287,10 +339,14 @@ def main() -> int:
         label_set_id = load_label_set(cur, ann, video_ids)
         frame_set_id = load_frame_set(cur, ann, video_ids)
 
+        # Scoped to this model's rows, or measuring wasb would delete the b0
+        # measurement. The coalesce covers rows written before config carried
+        # a model key, all of which came from default-model jobs.
         cur.execute(
             "delete from eval_runs where metric = 'ball_detection_rate' "
-            "and frame_set_id = %s",
-            (frame_set_id,),
+            "and frame_set_id = %s "
+            "and coalesce(config->>'model', %s) = %s",
+            (frame_set_id, DEFAULT_MODEL, model),
         )
         for run, _ in built:
             cur.execute(
@@ -309,7 +365,7 @@ def main() -> int:
                 ),
             )
         conn.commit()
-        print(f"\nwrote {len(built)} eval_runs rows")
+        print(f"\nwrote {len(built)} eval_runs rows for {model}")
     return 0
 
 

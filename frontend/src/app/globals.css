@@ -356,7 +356,8 @@ body {
     0 8px 28px -12px rgb(0 0 0 / 0.45);
 }
 
-/* Edge tints for the semantic tones, replacing the flat border-*/40 borders. */
+/* Edge tints for the semantic tones, replacing the old flat borders that used
+   the tone colour at 40 percent alpha. */
 .mat-edge-caution { --mat-edge: color-mix(in oklab, var(--caution) 60%, transparent); }
 .mat-edge-alarm   { --mat-edge: color-mix(in oklab, var(--alarm) 60%, transparent); }
 .mat-edge-accent  { --mat-edge: color-mix(in oklab, var(--accent) 70%, transparent); }
@@ -459,4 +460,8 @@ body {
   --overlay-trail: #22d3ee;
   --overlay-bounce: #fbbf24;
   --overlay-halo: rgb(0 0 0 / 0.55);
+  /* Skeletons in chalk, not accent: the accent means measured or the ball,
+     and a pose is neither. Near white reads against jerseys and floor alike
+     with the halo pass underneath. */
+  --overlay-skeleton: rgb(238 241 246 / 0.85);
 }

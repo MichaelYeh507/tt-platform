@@ -433,6 +433,35 @@ def test_sub_floor_points_are_returned_not_clipped(api, owner, conn, match):
     assert body["n_below_floor"] == 1
 
 
+def test_a_trajectory_carries_its_rallys_bounce_frames_in_order(
+    api, owner, conn, match
+):
+    """The viewer breaks the drawn line at real contacts, so each path travels
+    with its rally's bounce frames. Frames only, in order, and an empty list
+    for a rally with no bounce: the field must never invent a contact."""
+    with_bounces = add_rally(conn, match["video"], 100, 300)
+    add_trajectory(conn, with_bounces, [
+        {"t": 0.0, "x": 0.0, "y": 0.0, "z": 1.0},
+        {"t": 0.1, "x": 0.1, "y": 0.0, "z": 0.9},
+    ])
+    add_bounce(conn, with_bounces, 0.5, 0.2, frame=220)
+    add_bounce(conn, with_bounces, -0.4, 0.1, frame=140)
+
+    without = add_rally(conn, match["video"], 1000, 1200)
+    add_trajectory(conn, without, [
+        {"t": 0.0, "x": 0.0, "y": 0.0, "z": 1.0},
+        {"t": 0.1, "x": 0.1, "y": 0.0, "z": 0.9},
+    ])
+
+    body = api.get(
+        f"/matches/{match['id']}/trajectories", headers=owner["auth"]
+    ).json()
+
+    by_rally = {t["rally_id"]: t for t in body["trajectories"]}
+    assert by_rally[str(with_bounces)]["bounce_frames"] == [140, 220]
+    assert by_rally[str(without)]["bounce_frames"] == []
+
+
 def test_the_sub_floor_rate_is_over_the_match_not_the_returned_slice(
     api, owner, conn, match
 ):

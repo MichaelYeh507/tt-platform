@@ -24,6 +24,7 @@ import { Grid, Line, OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
 
 import type { Trajectory, TrajectorySet } from "@/lib/api";
+import { splitByFloor, splitIntoArcs } from "@/lib/trajectory3d";
 
 /** Table frame (x along length, y across width, z up) to three.js (y up). */
 function toScene(p: { x: number; y: number; z: number }): [number, number, number] {
@@ -97,27 +98,33 @@ function Path({
     );
   }, [trajectory, throughFrame]);
 
-  const { above, below } = useMemo(() => {
+  /**
+   * Arcs between real contacts and across no gaps, then colour runs at floor
+   * crossings, then strays.
+   *
+   * The line breaks at this rally's detected bounces and wherever frames are
+   * not adjacent, so a detector jump renders as a stray point rather than a
+   * false stroke across the scene, and no stroke draws through a contact as
+   * if the ball ignored the table. **Breaking is allowed, removing is not**:
+   * a point left alone by the breaks is drawn as a point. The arithmetic and
+   * its tests live in `lib/trajectory3d.ts`.
+   */
+  const { above, below, strays } = useMemo(() => {
     const above: [number, number, number][][] = [];
     const below: [number, number, number][][] = [];
-    let run: [number, number, number][] = [];
-    let runBelow: boolean | null = null;
+    const strays: { at: [number, number, number]; isBelow: boolean }[] = [];
 
-    for (const point of visible) {
-      const isBelow = point.z < 0;
-      if (runBelow === null) runBelow = isBelow;
-      if (isBelow !== runBelow) {
-        // Close the run and start the next one from the same point, so the two
-        // colours meet rather than leaving a gap at the crossing.
-        if (run.length > 1) (runBelow ? below : above).push(run);
-        run = run.length ? [run[run.length - 1]] : [];
-        runBelow = isBelow;
+    for (const arc of splitIntoArcs(visible, trajectory.bounce_frames ?? [])) {
+      for (const { run, below: isBelow } of splitByFloor(arc)) {
+        if (run.length > 1) {
+          (isBelow ? below : above).push(run.map(toScene));
+        } else if (run.length === 1) {
+          strays.push({ at: toScene(run[0]), isBelow });
+        }
       }
-      run.push(toScene(point));
     }
-    if (run.length > 1) (runBelow ? below : above).push(run);
-    return { above, below };
-  }, [visible]);
+    return { above, below, strays };
+  }, [visible, trajectory.bounce_frames]);
 
   const opacity = dimmed ? 0.12 : 0.85;
 
@@ -145,6 +152,20 @@ function Path({
           opacity={opacity}
         />
       ))}
+      {/* Stray points: left alone by the breaks and drawn anyway, because a
+          point the detector produced does not vanish just because nothing
+          honest connects to it. */}
+      {!dimmed &&
+        strays.map((stray, i) => (
+          <mesh key={`s${i}`} position={stray.at}>
+            <sphereGeometry args={[0.015, 8, 8]} />
+            <meshBasicMaterial
+              color={stray.isBelow ? "#eb6834" : "#3987e5"}
+              transparent
+              opacity={0.8}
+            />
+          </mesh>
+        ))}
       {/* The ball at the frame on screen, so the eye has something to follow.
           Only while the path is being cut at a playhead. */}
       {throughFrame !== null && visible.length > 0 && (
@@ -267,6 +288,11 @@ export function TrajectoryLegend({
         <span className="font-mono tabular-nums text-ink-muted">
           {set.n_trajectories_with_sub_floor} of {set.trajectories.length} paths
           affected
+        </span>
+        <span className="text-ink-faint">
+          Lines break at detected bounces and at frame gaps; a point nothing
+          honestly connects to stays a point. No point is removed and nothing
+          is smoothed.
         </span>
       </div>
 

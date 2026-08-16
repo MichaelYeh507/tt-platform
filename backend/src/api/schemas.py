@@ -412,6 +412,9 @@ class TrajectoryOut(BaseModel):
     # viewer can say which arcs are the impossible ones.
     n_below_floor: int
     n_points: int
+    # This rally's detected bounce frames, so the viewer can break the drawn
+    # line at real contacts rather than stroking through them.
+    bounce_frames: list[int]
 
 
 class TrajectorySetOut(BaseModel):
@@ -592,6 +595,57 @@ class BallTrackOut(BaseModel):
     n_frames_requested: int
     n_frames_with_a_point: int
     n_bounces_without_a_pixel: int
+    n_jobs: int
+
+
+class PosePersonOut(BaseModel):
+    """One person on one frame, as the model emitted them.
+
+    `keypoints` is 17 entries of `[x_px, y_px, heatmap_score]` in COCO order.
+    **The heatmap score is not a probability**: it is unbounded, sometimes
+    negative, and travels untransformed because squashing it into [0, 1] would
+    manufacture a calibrated looking confidence. A renderer choosing which
+    joints to draw is making a display decision nothing has measured.
+    """
+
+    model_config = _FROM_DATACLASS
+    person_idx: int
+    score: float
+    keypoints: list[list[float]]
+
+
+class PoseFrameOut(BaseModel):
+    model_config = _FROM_DATACLASS
+    frame_idx: int
+    people: list[PosePersonOut]
+
+
+class PoseTrackOut(BaseModel):
+    """One window of per frame poses, for the skeleton overlay on the footage.
+
+    **Nothing here is a rate and nothing here may be divided.**
+    `n_frames_with_a_pose` over `n_frames_requested` is coverage of what the
+    model emitted, not correctness of it; `stroke_side_accuracy` is the gated
+    metric that will eventually check what poses feed, and it has 0 of its 200
+    labels. A frame absent from `frames` stays absent: no interpolation, same
+    contract as the ball track.
+
+    `n_jobs` is provenance; more than one means the window straddles pose
+    runs, and each frame's people all come from its single newest job.
+    """
+
+    model_config = _FROM_DATACLASS
+    video_id: str
+    source_ref: str
+    fps: Optional[float]
+    width: Optional[int]
+    height: Optional[int]
+    from_frame: int
+    to_frame: int
+    frames: list[PoseFrameOut]
+    n_frames_requested: int
+    n_frames_with_a_pose: int
+    n_people: int
     n_jobs: int
 
 

@@ -53,6 +53,10 @@ DEFAULT_PERSON_SCORE = 0.5
 # 8 GiB card.
 BATCH_SIZE = 2
 
+# Loaded weights per device, shared across engine instances in one process.
+# See `_load` for why.
+_MODEL_CACHE: dict = {}
+
 
 class TorchvisionPoseEngine:
     """`PoseEngine` over `keypointrcnn_resnet50_fpn`.
@@ -75,7 +79,14 @@ class TorchvisionPoseEngine:
 
     def _load(self):
         """Lazy, so importing this module costs nothing and tests never load
-        weights. Mirrors the handler pattern: torch enters at use, not import."""
+        weights. Mirrors the handler pattern: torch enters at use, not import.
+
+        Cached at module level per device, because the worker runs one job per
+        rally span and an engine is constructed per job: without the cache a
+        240 job run reloads identical weights 240 times, which is about half
+        an hour of pure model loading. The cache holds the model, not the
+        engine, so per job configuration like `person_score` still applies.
+        """
         if self._model is not None:
             return self._model
 
@@ -87,13 +98,16 @@ class TorchvisionPoseEngine:
 
         if self._device is None:
             self._device = "cuda" if torch.cuda.is_available() else "cpu"
-        model = keypointrcnn_resnet50_fpn(
-            weights=KeypointRCNN_ResNet50_FPN_Weights.COCO_V1
-        )
-        model.eval()
-        model.to(self._device)
-        self._model = model
-        return model
+        cached = _MODEL_CACHE.get(self._device)
+        if cached is None:
+            cached = keypointrcnn_resnet50_fpn(
+                weights=KeypointRCNN_ResNet50_FPN_Weights.COCO_V1
+            )
+            cached.eval()
+            cached.to(self._device)
+            _MODEL_CACHE[self._device] = cached
+        self._model = cached
+        return cached
 
     def keypoints_for(
         self, frames: Sequence, frame_indices: Sequence[int]

@@ -22,4 +22,5 @@ export {
 export { EmptyState } from "./empty-state";
 export { Rise, Stagger } from "./motion";
 export { PageShell, SectionHeading } from "./section";
+export { Skeleton, SkeletonCards } from "./skeleton";
 export { RateWithoutDenominator, Stat, assertNotABareRate } from "./stat";

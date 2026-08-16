@@ -239,3 +239,27 @@ export function adjacentSpan(
 export function indexByFrame(points: BallPoint[]): Map<number, BallPoint> {
   return new Map(points.map((p) => [p.frame_idx, p]));
 }
+
+/**
+ * COCO 17 skeleton edges by keypoint index, mirroring `SKELETON_EDGES` in
+ * `backend/src/api/services/pose_track.py`. Data, not policy: which joints to
+ * draw at which heatmap score is a display decision nothing has measured, so
+ * there is no score threshold here and none should be added without one.
+ */
+export const SKELETON_EDGES: readonly [number, number][] = [
+  [5, 7], [7, 9],
+  [6, 8], [8, 10],
+  [5, 6],
+  [5, 11], [6, 12],
+  [11, 12],
+  [11, 13], [13, 15],
+  [12, 14], [14, 16],
+  [0, 5], [0, 6],
+];
+
+/** Index fetched pose frames once, so lookup during playback is not a scan. */
+export function indexPosesByFrame<T extends { frame_idx: number }>(
+  frames: T[],
+): Map<number, T> {
+  return new Map(frames.map((f) => [f.frame_idx, f]));
+}
