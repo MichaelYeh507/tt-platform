@@ -445,3 +445,52 @@ def test_route_returns_no_rate(api, conn, owner):
         key.endswith(("_rate", "_pct", "_percent", "_ratio")) for key in body
     )
     assert "ball_detection_rate" not in body
+
+
+def add_calibration(conn, job_id, frame_idx, homography):
+    import json
+
+    with conn.cursor() as cur:
+        cur.execute(
+            "insert into calibrations (job_id, frame_idx, keypoints, homography) "
+            "values (%s, %s, %s, %s)",
+            (job_id, frame_idx, json.dumps([]), json.dumps(homography)),
+        )
+
+
+def test_track_carries_the_newest_calibrations_homography(api, conn, owner):
+    """The table plane trace projects the 2D track through the pipeline's own
+    calibration, so the window travels with the newest job's homography. Two
+    calibrations exist and the newer job's matrix wins, the same rule the
+    points obey."""
+    video = make_video(conn, owner["id"], "01")
+    old_job = make_detect_job(conn, video, "2026-08-13T10:00:00Z")
+    new_job = make_detect_job(conn, video, "2026-08-14T10:00:00Z")
+    add_detections(conn, new_job, [(1, 1.0, 1.0)])
+    add_calibration(conn, old_job, 0, [[1, 0, 0], [0, 1, 0], [0, 0, 1]])
+    newer = [[2, 0, 0], [0, 2, 0], [0, 0, 1]]
+    add_calibration(conn, new_job, 0, newer)
+
+    body = api.get(
+        f"/videos/{video}/ball-track",
+        params={"from_frame": 0, "to_frame": 10},
+        headers=owner["auth"],
+    ).json()
+
+    assert body["homography"] == newer
+
+
+def test_track_homography_is_null_without_a_calibration(api, conn, owner):
+    """Source 301 has no table keypoints, so its videos have no calibration
+    and the field must be null rather than invented or omitted."""
+    video = make_video(conn, owner["id"], "301")
+    job = make_detect_job(conn, video, "2026-08-14T10:00:00Z")
+    add_detections(conn, job, [(1, 1.0, 1.0)])
+
+    body = api.get(
+        f"/videos/{video}/ball-track",
+        params={"from_frame": 0, "to_frame": 10},
+        headers=owner["auth"],
+    ).json()
+
+    assert body["homography"] is None

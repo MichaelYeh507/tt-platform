@@ -366,6 +366,19 @@ class Trajectory:
     # themselves are untouched: this changes what gets connected, not what
     # exists. Added 2026-08-15.
     bounce_frames: list[int] = field(default_factory=list)
+    # The same contacts with their measured table placements, in the signed
+    # table centred frame the trajectory points use (the bounce handler writes
+    # "near" for x_m < 0, so the sign convention is load bearing and shared).
+    # The illustrative fit pins its arcs to these instead of guessing a
+    # meeting point from noisy neighbours. Added 2026-08-15, later.
+    bounces: list["TrajectoryBounce"] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class TrajectoryBounce:
+    frame: int
+    x: Optional[float]
+    y: Optional[float]
 
 
 @dataclass(frozen=True)
@@ -415,19 +428,24 @@ def trajectories_in(cur: psycopg.Cursor, match_id: str,
 
     rows = cur.fetchall()
 
-    # Each rally's bounce frames, one query for the page rather than one per
-    # path. The viewer splits drawn lines at these contacts; see Trajectory.
-    bounce_frames_by_rally: dict[str, list[int]] = {}
+    # Each rally's bounces, one query for the page rather than one per path.
+    # The viewer splits drawn lines at these contacts, and the illustrative
+    # fit pins its arcs to the measured placements; see Trajectory.
+    bounces_by_rally: dict[str, list[TrajectoryBounce]] = {}
     rally_ids = [str(row[1]) for row in rows]
     if rally_ids:
         cur.execute(
-            "select rally_id, frame_idx from bounces "
+            "select rally_id, frame_idx, x_m, y_m from bounces "
             "where rally_id = any(%s::uuid[]) order by rally_id, frame_idx",
             (rally_ids,),
         )
-        for rally_id, frame_idx in cur.fetchall():
-            bounce_frames_by_rally.setdefault(str(rally_id), []).append(
-                int(frame_idx)
+        for rally_id, frame_idx, x_m, y_m in cur.fetchall():
+            bounces_by_rally.setdefault(str(rally_id), []).append(
+                TrajectoryBounce(
+                    frame=int(frame_idx),
+                    x=float(x_m) if x_m is not None else None,
+                    y=float(y_m) if y_m is not None else None,
+                )
             )
 
     trajectories: list[Trajectory] = []
@@ -447,12 +465,14 @@ def trajectories_in(cur: psycopg.Cursor, match_id: str,
                 below += 1
             points.append(point)
 
+        rally_bounces = bounces_by_rally.get(str(row[1]), [])
         trajectories.append(
             Trajectory(
                 id=str(row[0]), rally_id=str(row[1]), source_ref=row[2],
                 start_frame=row[3], points=points,
                 n_below_floor=below, n_points=len(points),
-                bounce_frames=bounce_frames_by_rally.get(str(row[1]), []),
+                bounce_frames=[b.frame for b in rally_bounces],
+                bounces=rally_bounces,
             )
         )
 

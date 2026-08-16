@@ -84,6 +84,36 @@ export function chunkIndexFor(frame: number): number {
   return Math.floor(Math.max(0, frame) / CHUNK_FRAMES);
 }
 
+/**
+ * How many people the skeleton layer draws per frame. A display filter, not
+ * a detection change: the pose model reports everyone it sees, umpire and
+ * background included, and this corpus is singles, so the two largest
+ * figures by keypoint bounding box are the players. The readout states how
+ * many more the model found, so the filter is disclosed rather than silent.
+ * Doubles footage would need 4; there is none in the corpus.
+ */
+export const PLAYERS_DRAWN = 2;
+
+/** The `count` largest people by keypoint bounding-box area, largest first. */
+export function largestPeople<
+  T extends { keypoints: readonly (readonly number[])[] },
+>(people: readonly T[], count: number = PLAYERS_DRAWN): T[] {
+  const area = (person: T): number => {
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const [x, y] of person.keypoints) {
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+    return maxX <= minX || maxY <= minY ? 0 : (maxX - minX) * (maxY - minY);
+  };
+  return [...people].sort((a, b) => area(b) - area(a)).slice(0, count);
+}
+
 /** The inclusive frame range of a window. */
 export function chunkRange(index: number): { from: number; to: number } {
   const from = index * CHUNK_FRAMES;

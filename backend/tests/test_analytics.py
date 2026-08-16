@@ -462,6 +462,35 @@ def test_a_trajectory_carries_its_rallys_bounce_frames_in_order(
     assert by_rally[str(without)]["bounce_frames"] == []
 
 
+def test_a_trajectory_carries_its_bounce_placements(api, owner, conn, match):
+    """Each contact travels with its measured table coordinates, in the same
+    signed table centred frame the points use, so the illustrative fit can
+    pin an arc to where the bounce detector put the contact. A contact with
+    no placement travels with nulls rather than being dropped, because
+    dropping it would make `bounces` disagree with `bounce_frames` for a
+    reason nothing recorded."""
+    rally = add_rally(conn, match["video"], 100, 300)
+    add_trajectory(conn, rally, [
+        {"t": 0.0, "x": 0.0, "y": 0.0, "z": 1.0},
+        {"t": 0.1, "x": 0.1, "y": 0.0, "z": 0.9},
+    ])
+    add_bounce(conn, rally, -0.4, 0.1, frame=140)
+    add_bounce(conn, rally, None, None, frame=220)
+
+    body = api.get(
+        f"/matches/{match['id']}/trajectories", headers=owner["auth"]
+    ).json()
+
+    path = next(t for t in body["trajectories"] if t["rally_id"] == str(rally))
+    assert path["bounces"] == [
+        {"frame": 140, "x": -0.4, "y": 0.1},
+        {"frame": 220, "x": None, "y": None},
+    ]
+    assert path["bounce_frames"] == [140, 220], (
+        "the two fields must describe the same contacts"
+    )
+
+
 def test_the_sub_floor_rate_is_over_the_match_not_the_returned_slice(
     api, owner, conn, match
 ):

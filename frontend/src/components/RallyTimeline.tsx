@@ -74,7 +74,7 @@ export function RallyTimeline({
               className={cn(
                 "absolute top-0 h-full transition-colors",
                 isSelected
-                  ? "bg-accent"
+                  ? "bg-accent shadow-[0_0_10px_-1px_var(--accent)]"
                   : "bg-line-strong hover:bg-ink-faint",
               )}
               style={{

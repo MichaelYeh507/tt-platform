@@ -13,6 +13,7 @@ import { describe, expect, it } from "vitest";
 import {
   BOUNCE_HOLD_FRAMES,
   CHUNK_FRAMES,
+  PLAYERS_DRAWN,
   TRAIL_FRAMES,
   activeBounces,
   chunkIndexFor,
@@ -21,6 +22,7 @@ import {
   indexByFrame,
   insideSpan,
   adjacentSpan,
+  largestPeople,
   pointAtFrame,
   project,
   stepIntoFrame,
@@ -334,5 +336,39 @@ describe("fitContain", () => {
     const centre = project({ x_px: 960, y_px: 540 }, fit);
     expect(centre.x).toBeCloseTo(480);
     expect(centre.y).toBeCloseTo(500);
+  });
+});
+
+describe("largestPeople", () => {
+  /** A person as a square of the given side, anchored at (x, y). */
+  const person = (x: number, y: number, side: number) => ({
+    keypoints: [
+      [x, y, 0.5],
+      [x + side, y, 0.5],
+      [x + side, y + side, 0.5],
+      [x, y + side, 0.5],
+    ],
+  });
+
+  it("keeps the two largest figures, the players in singles footage", () => {
+    const players = [person(100, 100, 300), person(1400, 100, 280)];
+    const umpire = person(800, 300, 120);
+    const crowd = person(50, 20, 40);
+    const kept = largestPeople([crowd, players[0], umpire, players[1]]);
+    expect(kept).toHaveLength(PLAYERS_DRAWN);
+    expect(kept).toEqual([players[0], players[1]]);
+  });
+
+  it("returns everyone when the model found no more than the cap", () => {
+    const two = [person(0, 0, 100), person(500, 0, 90)];
+    expect(largestPeople(two)).toEqual(two);
+    expect(largestPeople([])).toEqual([]);
+  });
+
+  it("does not mutate the input order", () => {
+    const people = [person(0, 0, 10), person(0, 0, 200), person(0, 0, 100)];
+    const before = [...people];
+    largestPeople(people);
+    expect(people).toEqual(before);
   });
 });

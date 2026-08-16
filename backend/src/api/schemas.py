@@ -401,6 +401,16 @@ class TrajectoryPointOut(BaseModel):
     frame: Optional[int]
 
 
+class TrajectoryBounceOut(BaseModel):
+    model_config = _FROM_DATACLASS
+    frame: int
+    # Table frame coordinates, signed about the table centre, the same frame
+    # the trajectory points use; the bounce handler writes them that way
+    # ("near" is x_m < 0). Null when the contact carried no placement.
+    x: Optional[float] = None
+    y: Optional[float] = None
+
+
 class TrajectoryOut(BaseModel):
     model_config = _FROM_DATACLASS
     id: str
@@ -415,6 +425,11 @@ class TrajectoryOut(BaseModel):
     # This rally's detected bounce frames, so the viewer can break the drawn
     # line at real contacts rather than stroking through them.
     bounce_frames: list[int]
+    # The same contacts with their measured table placements, so the
+    # illustrative fit can pin its arcs to where the bounce detector actually
+    # put the contact rather than to a midpoint of noisy neighbours. Added
+    # 2026-08-15.
+    bounces: list[TrajectoryBounceOut]
 
 
 class TrajectorySetOut(BaseModel):
@@ -596,6 +611,11 @@ class BallTrackOut(BaseModel):
     n_frames_with_a_point: int
     n_bounces_without_a_pixel: int
     n_jobs: int
+    # The newest calibration's 3x3 homography, image pixels to table metres on
+    # the playing surface plane; null when the video has no calibration. The
+    # table plane trace projects the 2D track through it, which is the same
+    # matrix the pipeline calibrated rather than a new estimate.
+    homography: Optional[list[list[float]]] = None
 
 
 class PosePersonOut(BaseModel):

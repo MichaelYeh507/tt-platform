@@ -35,6 +35,7 @@ import {
   indexByFrame,
   indexPosesByFrame,
   insideSpan,
+  largestPeople,
   pointAtFrame,
   project,
   stepIntoFrame,
@@ -177,8 +178,12 @@ export function BallOverlay({
       // ---- skeletons, under everything else --------------------------------
       // Not gated to rally spans; see the `poses` prop note for the asymmetry.
       // No joint score threshold either: the heatmap scores are not
-      // probabilities and no cut has been measured, so every emitted joint is
-      // drawn and the caption says whose output this is.
+      // probabilities and no cut has been measured, so every emitted joint of
+      // a drawn person is drawn and the caption says whose output this is.
+      // WHO is drawn is filtered to the players: the model reports umpire and
+      // crowd too, and the two largest figures are the players in singles
+      // footage. `peopleOnFrame` stays the model's own count, so the readout
+      // can disclose the difference.
       let peopleOnFrame = 0;
       if (showSkeleton) {
         const poseFrame = posesByFrame.current.get(frame);
@@ -186,7 +191,7 @@ export function BallOverlay({
           peopleOnFrame = poseFrame.people.length;
           context.lineCap = "round";
           context.lineJoin = "round";
-          for (const person of poseFrame.people) {
+          for (const person of largestPeople(poseFrame.people)) {
             const joints = person.keypoints.map(([x, y]) =>
               project({ x_px: x, y_px: y }, fit),
             );

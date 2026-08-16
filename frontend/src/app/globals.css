@@ -371,6 +371,29 @@ body {
     0 3px 8px -2px rgb(0 0 0 / 0.3);
 }
 
+/* ---------------------------------------------------------------------------
+   Under the Lights, ported from the approved V2 canvas comp 2026-08-16.
+   Two helpers only; the arena ground is the existing AmbientBackdrop
+   primitive with the committed ambient-arena.webp, never a hotlink.
+   --------------------------------------------------------------------------- */
+
+/* Broadcast slug: the tracked caps label language for lower thirds. */
+.cul-slug {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+/* The net line motif: a dashed hairline for timeline rails. */
+.cul-netline {
+  background-image: repeating-linear-gradient(
+    to right,
+    var(--line-strong) 0 1px,
+    transparent 1px 10px
+  );
+}
+
 /* The value well. A recessed region the number sits in, so a card reads as an
    instrument with a readout. Every claim state gets one, which is what gives a
    gated card the same mass as a measured one. */

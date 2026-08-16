@@ -102,6 +102,12 @@ class BallTrack:
     #: More than one means the window straddles two runs, which is a fact about
     #: provenance a reader of the overlay is entitled to.
     n_jobs: int = 0
+    #: The newest calibration's 3x3 homography, image pixels to table metres on
+    #: the playing surface plane, or None when the video has no calibration.
+    #: Added 2026-08-15 for the table plane trace: projecting the 2D track
+    #: through it is a geometric transform of measured data, the same matrix
+    #: the pipeline itself calibrated, not a new estimate.
+    homography: Optional[list[list[float]]] = None
 
 
 def clamp_span(from_frame: int, to_frame: int) -> tuple[int, int]:
@@ -154,6 +160,18 @@ select b.frame_idx, b.x_m, b.y_m, b.side
 
 _VIDEO_SQL = "select source_ref, fps, width, height from videos where id = %s"
 
+# The newest calibration for the video, same tiebreak shape as the points
+# query: latest job wins, job id as the total order, frame_idx last so two
+# calibrations from one job still resolve deterministically.
+_HOMOGRAPHY_SQL = """
+select c.homography
+  from calibrations c
+  join jobs j on j.id = c.job_id
+ where j.video_id = %s
+ order by j.started_at desc nulls last, j.id desc, c.frame_idx desc
+ limit 1
+"""
+
 
 def ball_track(
     cur, video_id: str, from_frame: int, to_frame: int
@@ -193,9 +211,14 @@ def ball_track(
             )
         )
 
+    cur.execute(_HOMOGRAPHY_SQL, (video_id,))
+    calibration = cur.fetchone()
+    homography = calibration[0] if calibration is not None else None
+
     return BallTrack(
         video_id=video_id,
         source_ref=video[0],
+        homography=homography,
         fps=float(video[1]) if video[1] is not None else None,
         width=video[2],
         height=video[3],

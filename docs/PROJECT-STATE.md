@@ -105,6 +105,195 @@ wasb best and b2 worst, but choosing on that after reading the ladder would
 be picking the criterion to fit the preferred outcome. `eval_runs` holds
 **66 rows**. See the candidate model section beside `ball_detection_rate`.
 
+Updated again 2026-08-15, after the candidate measurement: **the owner
+granted an illustrative fit mode for the 3D scene, and it ships disclosed.**
+With the swap path closed by measurement, the owner chose fabricated display
+arcs behind a toggle over leaving the scene as it stands, and rejected the
+undisclosed version. The amendment's conditions, all implemented: the mode
+defaults off and resets on every load; fitted arcs are per segment quadratic
+least squares (`frontend/src/lib/arcFit.ts`, 19 tests) that never bridge a
+detected bounce or frame gap, and **at a detected bounce the two arcs are
+pinned to one meeting point at table height, at the bounce detector's own
+measured x_m, y_m placement** (the trajectory payload now carries the
+placements; the midpoint of the neighbouring points is only the fallback
+for a contact without one), so the fabrication lands exactly where the
+detected bounce was; the fit's input excludes a point whose implied speed
+to both neighbours exceeds 40 m/s, above any recorded smash, which is the
+competitor's outlier rule applied to the fit input only while the excluded
+point still draws as a dot; the curve is sampled at four points per frame
+so it renders as a curve; they render dashed in a colour nothing measured
+uses, under a watermark that travels with the canvas ("Illustrative fit,
+not the measurement"); the follow ball rides the fitted curve in the fit's
+colour rather than the measured cyan; every measured point stays on screen
+as a dot in its honest colour; and nothing downstream reads a fitted value.
+**The cost, stated as the amendment requires**: the project now renders a
+fabricated curve at all, and the defense against a screenshot of it
+circulating as the reconstruction is the watermark and nothing else.
+Backend tests 966, frontend 139. Found while wiring it: `bounces.x_m` is
+documented in migration 0001 as "metres from near-left corner" while the
+bounce handler writes signed table centred values (`side` is "near" when
+x_m < 0); the code convention is the real one and the migration comment is
+stale, left in place because migrations are immutable history.
+
+Two display additions beside the mode, both measured data and not part of
+the amendment: while following a rally the drawn path is **windowed to the
+trailing 2.0 seconds of footage** (windowing, not removal: the full match
+view draws everything and scrubbing re-reveals), and **detected bounces now
+draw on the 3D table** as translucent discs at their measured placements,
+appearing as the playhead reaches them, off table contacts excluded rather
+than clamped exactly as the heatmap excludes them.
+
+Two fit defects found by looking at the live scene and fixed the same
+night: **an off table contact was pinned at table height**, dragging arcs
+into mid air sweeps, and now pins to the floor at its measured placement
+(on table contacts pin to the table surface as before); and **a barely
+constrained fit could balloon off screen**, so any fit with a sample more
+than 0.75 m outside the bounding box of its own input and pins returns
+null and the segment renders raw, tested with the constant-height
+pathology that produced it. The match page also **auto advances through
+rallies during playback, opt in and off by default**: an "Auto-play
+rallies" chip in the transport bar (the slot the V3 canvas design leaves in
+its chip group), and when on, half a second past the selected rally's end
+it selects the next in watch order, across videos included, resuming play;
+a paused or scrubbing viewer is never moved. And **the playhead ball now
+moves at the display's own rate**: a mesh inside the canvas reads
+`video.currentTime` every rendered frame instead of waiting on the 12 Hz
+React state, which is where the perceived smoothness gap to the
+competitor's replay actually lived (theirs is `clock.elapsedTime % loop`,
+a canned cycle that resembles playback; ours scrubs). In illustrative mode
+the ball interpolates along the fitted curve in the fit's violet; in the
+measured view it snaps to the latest measured position and never
+interpolates, the same refusal the 2D overlay makes, and it hides across
+real frame gaps. Frontend tests 140.
+
+**The amendment was widened by the owner the same night, explicitly
+accepting deeper fabrication, and the illustrative heights are now
+ballistic.** The cause is measured: over all 27,623 reconstructed points
+the median height is **0.299 m against a 0.76 m table surface**, with only
+13.9 percent of points above the table, so any curve faithful to the
+measured z sags under the table between contacts. That is uplift's
+documented height failure (5 to 72 cm off at annotated contacts), distinct
+from the detector's 2D jumps. In illustrative mode the height now carries
+**no measurement at all**: between two pinned contacts it is the gravity
+parabola fixed by the pin heights and the measured flight time, apex
+g T^2 / 8, no free parameter; with one pin the curvature is fixed at -g
+and only the launch slope is fit; with no pin or no timestamps the least
+squares height stands. The fit sanity bound exempts a ballistic z, which
+is bounded by construction and is supposed to leave the broken heights
+behind. The legend says "height from contact timing and gravity alone".
+**What was kept against the owner's "everything, fabrication is alright"**:
+the watermark, the legend disclosure, the measured dots (fainter), the
+untouched measured view, and nothing downstream reading a fitted value,
+because the README's differentiator claim is falsifiable by reading the
+source and an unmarked fabrication would make it false. Bounce discs on
+the table gained a soft halo so overlap reads as density. Frontend tests
+143.
+
+**The ballistic arcs lasted one viewing and the mode is now a table plane
+trace, 2026-08-15 latest.** The owner watched the ballistic ball and found
+it inaccurate, and the cause is arithmetic: **167 detected bounces over
+242 rallies**, so a "contact to contact" segment spans unseen racket hits
+and gravity over a 2 second span puts the apex at 4.9 m. Contacts are too
+sparse to hang physics on, and the owner directed un-anchoring. What
+replaced it is the competitor's own real-data move done on cleaned rather
+than deleted input: `smoothTrace` in `lib/arcFit.ts`, a Catmull-Rom spline
+THROUGH the jump-cleaned track (not a fit that averages it), drawn on the
+table plane at no claimed height, split only at real frame gaps, synced to
+the video clock. The ballistic and quadratic fits stay in `arcFit.ts`,
+tested, unused by the scene. The disclosure set is unchanged: watermark
+("Illustrative trace, not the measurement"), legend stating the trace
+claims no height, measured dots at their real reconstructed positions,
+nothing downstream. Frontend tests 146.
+
+**Last resort, owner directed 2026-08-15 latest: the trace now runs the
+competitor's pipeline on our data.** The 3D-derived trace was still judged
+inaccurate, and the remaining difference was the source: their trail never
+touches a 3D reconstruction, it splines the raw 2D detector track, which
+is the same data our video overlay tracks the footage with. So while
+following a rally the illustrative trace is now: the 2D pixel track,
+cleaned by **their verbatim 80 px both-neighbours deletion** (a deletion
+from the drawn line, disclosed; the unfiltered detections still draw on
+the video overlay, and a test records the rule's known cost, that it eats
+the interior of genuinely fast runs), projected onto the playing surface
+through **the pipeline's own calibration homography** where they stretch
+interquartile ranges, splined, drawn at no claimed height, ball riding it
+at display rate. `ball-track` now serves the newest calibration's
+homography (null for uncalibrated sources like 301, where the scene falls
+back to the 3D-derived trace); the track window is fetched once at page
+level and shared by the overlay and the scene. The watermark and legend
+stay, the legend naming the projection and the deletion. Backend tests
+968, frontend 151.
+
+**Three corrections after the owner watched it, 2026-08-16 early.** The
+first cut projected every detection in the window, and between points the
+detector tracks crowd shots whose projections streak metres off the court
+(seen in a screenshot; the 2D overlay had solved this same problem by
+gating to rally spans and the trace had not). Now: the trace draws **only
+inside rally spans and only while the on-screen overlay is on** (the
+overlay toggle lifted to the page so both views follow one switch),
+clears between points, re-forms at the next rally, and drops any
+projection landing further than 6 by 4 metres from the table centre,
+which cannot be a ball in play. And the flatness the owner disliked is
+answered **their way**: the trace splits at screen-space lows, the
+competitor's own bounce definition, and each hop arches under a
+decorative capped parabola (ballistic apex for the hop's duration, capped
+at 0.8 m, `ARCH_CAP_M`), which measures nothing and the legend says so.
+Frontend tests 154.
+
+**The match page port landed 2026-08-16: V3 Stage and Rail, with the
+reconstruction collapsed by owner decision.** The port began as V2 on the
+owner's recorded lean and was corrected to V3 (peaceful-sand-1073) when
+the owner said V3 was the pick; the V2 groundwork carried over. Against
+the real components rather than the comp's mock data: the page sits on
+the dim AmbientBackdrop arena ground (`cul-slug` and `cul-netline` added
+to globals, token based, no hotlinked assets); a slim header, with the
+**title plate floating on the footage itself** inside VideoStage's scrim;
+the transport, toggles and readouts merged onto one glass console
+overlapping the stage's lower edge, every control and readout the same
+element it was; and the right third is the **honest analytics rail**:
+counts never divided, the rally durations as a selectable bar strip
+stating its basis, the real `BounceMapPanel` (off table counted and
+excluded), and **two real ClaimCards** where the comp hand drew them,
+`ball_detection_rate` measured and `stroke_side_accuracy` gated, fetched
+from `/evidence/headline` so the four slot contract is `Claim.tsx`'s to
+enforce, exactly where the competitor prints invented scores. The rally
+list keeps its place under the rail. The reconstruction section is
+**collapsed by default** behind a Show control, present and one click
+away, never deleted, with a note saying why. The claim guard held: no
+chart or claim component's logic touched. Frontend tests 154, tsc clean.
+
+Three owner feedback fixes on the port, same night: **the skeleton layer
+now draws only the players.** The pose model reports umpire and crowd as
+readily as players (it has no reason not to), so `largestPeople` in
+`lib/overlay.ts` filters the drawing to the two largest figures by
+keypoint bounding box, a display filter that is disclosed twice: the
+People readout says "2 drawn of N found" whenever the model found more,
+and the overlay's own text says who is filtered and why. Doubles footage
+would need 4 and the corpus has none. **The duration bars were invisible,
+not empty**: hairline grey on the dark glass; now accent tinted at rest.
+**The wall of text under the console folded into a disclosure**: the
+headline sentence ("A marker is not evidence the ball is there") stays
+always visible as the summary and the full paragraph opens on demand,
+nothing cut. Frontend tests 157.
+
+**The duration chart's real empty-case, found by driving the product in
+the browser**: the bars rendered on the 20 rally match and at exactly
+zero width on the 129 rally one, because 128 four-pixel flex gaps exceed
+the card's width and flex-1 bars absorb the whole loss. Hairline gaps
+(`gap-px`) fix it at every corpus size; verified live on both matches.
+The lesson is the standing one: the suite cannot see a layout collapse,
+only the rendered page can.
+
+**Paused by the owner 2026-08-16 after the span-gated version still showed
+inaccurate streaks.** Read the arc of this before resuming: quadratic fits
+sagged, ballistic soared, the 3D flat trace inherited uplift's horizontal
+error, and the 2D projected trace still streaks, which means the residual
+error is in the detections and calibrations themselves rather than in any
+rendering choice. The next lever for this surface is better input, not a
+fifth curve: bounce labels (bounce_placement_rate is gated 0 of 150) or
+scrutiny of the per-video homographies. Everything built stays behind the
+off-by-default toggle with its disclosures.
+
 Updated again 2026-08-12, later the same day: rally segmentation built and
 measured, **Phase 2a closed** with one clip producing rallies, 3D trajectories
 and bounces as rows through the real job queue, and two findings that were not

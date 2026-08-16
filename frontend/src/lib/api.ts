@@ -174,6 +174,12 @@ export interface Trajectory {
    * untouched: this changes what gets connected, never what exists.
    */
   bounce_frames: number[];
+  /**
+   * The same contacts with their measured table placements, in the signed
+   * table centred frame the points use. The illustrative fit pins its arcs
+   * to these; x and y are null when the contact carried no placement.
+   */
+  bounces: { frame: number; x: number | null; y: number | null }[];
 }
 
 /**
@@ -245,6 +251,12 @@ export interface BallTrack {
   n_bounces_without_a_pixel: number;
   /** How many detect runs the window drew from. More than one is provenance. */
   n_jobs: number;
+  /**
+   * The newest calibration's 3x3 homography, image pixels to table metres on
+   * the playing surface plane, or null when the video has no calibration.
+   * The table plane trace projects the 2D track through it.
+   */
+  homography: number[][] | null;
 }
 
 /**
