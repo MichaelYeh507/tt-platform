@@ -276,6 +276,28 @@ headline sentence ("A marker is not evidence the ball is there") stays
 always visible as the summary and the full paragraph opens on demand,
 nothing cut. Frontend tests 157.
 
+**The homepage became a hero page, 2026-08-16, on the owner's direction
+that it had been repeating the evidence page.** Reading order: a full
+bleed cinematic hero as a title card (the owner then cut the
+differentiator paragraph from it too, so the footage gets the screen; the
+honesty argument lives where the numbers live), matches next, and the
+pooled claims demoted to a closing strip that hands off to the evidence
+page. The hero's ground is the project's **second authored
+product asset** under amended hard rule 4:
+`frontend/public/hero-loop.mp4`, 0.9 MB, a 10 s seamless loop. Provenance:
+generated 2026-08-16 on Higgsfield (Seedance 2.5, 1080p, 5 s, free
+generation on the owner's account), prompt "dark empty table tennis arena
+at night, single cold spotlight over the table, teal rim light, dust
+motes, no people, no text", then re-encoded here from HEVC to H.264
+yuv420p with the clip ping-ponged (forward plus reversed) so the slow
+push-in breathes instead of snapping at the loop seam, audio stripped.
+The video is decorative and dark theme only, with the committed arena
+still as its poster, so the page is identical when the file is absent.
+The type system also gained its display voice: **Bebas Neue via
+next/font as `--font-display`**, used for the hero wordmark; the owner
+called out that the mono did not fit at display size, and the fix keeps
+the mono as the exclusive voice of measured values.
+
 **The duration chart's real empty-case, found by driving the product in
 the browser**: the bars rendered on the 20 rally match and at exactly
 zero width on the 129 rally one, because 128 four-pixel flex gaps exceed

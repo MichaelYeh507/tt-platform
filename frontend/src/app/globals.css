@@ -27,6 +27,8 @@
 @theme inline {
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+  /* The display voice: hero wordmark and broadcast-scale titles only. */
+  --font-display: var(--font-bebas);
 
   /* Three elevations and one fill, and the distinction is load bearing.
 
