@@ -496,6 +496,43 @@ fine; it recovered by itself within about a minute, twice. The GIF's
 footage was stepped with the transport keys instead of playback for this
 reason. Both are in memory with their evidence.
 
+Updated 2026-08-17: **both publish commits are on main and pushed, CI green
+on each** (9636d21 the Phase 6 publish, 4a822a7 the media remake). The
+owner committed the demo GIF, which settles the broadcast-frames-inside-an
+-authored-recording question by exercise of the call that was theirs. A
+**full-project security review** ran the same session; the posture held
+(no secrets in tree or history, ES256 pinned with aud/iss/exp and role
+elevation refused, RLS on with policies on all 19 tables, parameterized
+SQL throughout, list-form subprocess calls, zero npm vulnerabilities,
+backend deps past their known CVEs) and produced four findings, none
+blocking, strongest first: **media tickets slide their expiry with no
+absolute cap**, so a leaked ticket stays alive as long as its thief polls
+it, and tickets appear in the API access logs; **anon and authenticated
+hold TRUNCATE (plus TRIGGER, REFERENCES) on every table**, and TRUNCATE
+bypasses RLS, exploitable only if some future bug grants those roles
+arbitrary SQL; **`source_ref` joins into filesystem paths without
+separator checks**, a traversal confined by the forced `_label.mp4` style
+suffixes and reachable because any authenticated user can insert their own
+`videos` row through PostgREST; and a `Range: bytes=N-M` with M<N yields a
+negative content-length, a protocol nit. One question stayed with the
+owner: whether Supabase public signups are enabled, which decides what
+"any authenticated user" means once anything is deployed.
+
+**The original stack diagram was audited against what was built.** The
+spine shipped (Next.js, FastAPI, Supabase, PyTorch via torch.hub,
+yt-dlp, OpenCV, three.js, the TrackNet lineage detector, reproduced then
+measured). Claude tool calling and SAM 2 were cut on principle, with the
+receipts in the spec's ProVision source audit. **The deploy row (Infisical,
+Vercel, Render) is the one live remainder**: no Vercel config exists
+anywhere, the backend posture is "running locally is the claim", and the
+open decision is whether Edgeball gets a public deployment. The trap to
+carry into that decision: a hosted API serves broadcast footage bytes,
+which is the GIF rights question at full scale plus 13 GB of corpus on a
+public host. The middle path on the table is frontend plus evidence
+surfaces deployed against the real database, with match video pages
+degrading to their designed empty states, so the numbers travel and the
+footage does not.
+
 Updated again 2026-08-12, later the same day: rally segmentation built and
 measured, **Phase 2a closed** with one clip producing rallies, 3D trajectories
 and bounces as rows through the real job queue, and two findings that were not
