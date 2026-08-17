@@ -11,9 +11,11 @@ it replaces described a world with an empty `eval_runs` and no harness.
 publish work product exists and is **uncommitted**: the README at its final
 form (demo GIF above the fold, fourth metric, candidate measurement, pose
 pass, verbatim test output, ten surfaces, migrations 0001 to 0009 named,
-derivation chain), `docs/demo.gif` (35 frames, 7.9 MB, recorded from the
-running product; the owner still has to rule on broadcast frames inside an
-authored screen recording before committing it), `docs/SETUP-GUIDE.md`
+derivation chain), the demo media (`docs/demo.gif`, 3.8 MB, rally #34 of
+the Chongqing match at a uniform 10 fps, remade after the first cut was
+judged laggy, plus `docs/home.jpg` and `docs/evidence.jpg` stills; the
+owner still has to rule on broadcast frames inside the committed GIF, the
+stills carry none), `docs/SETUP-GUIDE.md`
 brought current, and a one line test fix in
 `backend/tests/test_db_guard.py`. **CI was red on the last push and the
 cause was found and fixed this session**: a monkeypatch/dotenv teardown

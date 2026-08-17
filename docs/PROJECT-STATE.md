@@ -430,17 +430,23 @@ all uncommitted pending the owner's review:
   replacing "Not built", the 3D impossible-steps finding and the sign-in
   gate added to limitations, and setup naming migrations 0001 through 0009
   by name with the glob warning and the four optional derivation scripts.
-- **The demo GIF exists**: `docs/demo.gif`, 35 frames, 7.9 MB, 1379x730,
-  recorded from the running product signed in. Sequence: homepage hero,
-  matches grid, the Chongqing match page with a rally selected and the
-  footage stepped frame by frame (detector marker mid flight, both
-  skeletons, then the honest "between points" stop), closing on the
-  evidence page's measured and gated cards. Automation overlays disabled.
-  **One question is the owner's at commit time**: the recording contains
-  broadcast footage frames and card thumbnails inside our UI. Amended hard
-  rule 4 names "screen recordings of our own UI such as the Phase 6 demo
-  GIF" committable, and the corpus media ban is absolute; the two meet
-  exactly here and nobody has ruled on the intersection.
+- **The demo media exist, remade once on the owner's direction.** The first
+  GIF was an action-recorded walkthrough (35 frames, 7.9 MB) and the owner
+  called it laggy; the replacement separates concerns. `docs/demo.gif`
+  (3.8 MB, 32 frames at a uniform 10 fps, 1100 px) shows only the animated
+  thing: rally #34 of the Chongqing match, the owner's chosen segment,
+  captured by seeking the video 0.1 s per frame through the page's own
+  player and assembling with ffmpeg, so the motion is smooth by
+  construction. The non animated surfaces are stills: `docs/evidence.jpg`
+  (the six pooled cards, measured and gated) and `docs/home.jpg` (the
+  hero). The README's media block now follows the competitor's structure:
+  GIF, evidence still, home still, each captioned.
+  **One question is the owner's at commit time**: the GIF contains
+  broadcast footage frames inside our UI. Amended hard rule 4 names
+  "screen recordings of our own UI such as the Phase 6 demo GIF"
+  committable, and the corpus media ban is absolute; the two meet exactly
+  here and nobody has ruled on the intersection. The stills carry no
+  broadcast pixels.
 - **`docs/SETUP-GUIDE.md` is current**: the migration table carries 0006
   through 0009, a new step 2b documents the derivation chain
   (link_matches, derive_match_titles, link_players, set_player_portraits,

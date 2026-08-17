@@ -2,9 +2,25 @@
 
 *Rally structure and ball trajectories from table tennis broadcast footage, where every number the interface shows carries the denominator it was computed from.*
 
-![Edgeball demo: homepage, a match page with the detector overlay and pose skeletons, and the evidence page with measured and gated claims](docs/demo.gif)
+<p align="center">
+  <img src="docs/demo.gif" width="800" alt="A rally from Fan Zhendong vs Wang Chuqin with the detector's ball marker and both players' pose skeletons drawn on the footage, frame by frame">
+</p>
 
-*The demo walks the real product: a match page whose overlay draws the detector's output frame by frame, and an evidence page where a metric with no labels behind it renders as gated rather than as a hopeful number.*
+*Rally #34 of Fan Zhendong vs Wang Chuqin, stepped frame by frame: the teal
+marker is the detector's own output, the skeletons are the pose model's, and
+the readouts underneath say exactly what was detected in the window.*
+
+<p align="center">
+  <img src="docs/evidence.jpg" width="800" alt="The evidence page: measured metrics with denominators and confidence intervals beside gated metrics showing label counts">
+</p>
+
+*The evidence page. Every measured number carries its denominator, interval and
+method; a metric with no labels behind it renders as gated with the count that
+would unlock it, not as a hopeful estimate.*
+
+<p align="center">
+  <img src="docs/home.jpg" width="800" alt="The Edgeball homepage: a dark arena hero with the wordmark and entry points to matches and evidence">
+</p>
 
 ---
 
@@ -308,8 +324,8 @@ the CI runner installs.
 
 **No corpus video, frames, model weights or credentials are committed**, by
 rule. The corpus is rebuilt from source refs, timestamps and frame ranges by
-`fetch.py`. The demo GIF above is a screen recording of this project's own UI,
-which the same rule explicitly permits as an authored asset.
+`fetch.py`. The demo GIF and screenshots above are captures of this project's
+own UI, which the same rule explicitly permits as authored assets.
 
 Full setup in [`docs/SETUP-GUIDE.md`](docs/SETUP-GUIDE.md).
 
