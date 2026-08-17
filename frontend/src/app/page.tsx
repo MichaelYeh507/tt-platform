@@ -1,41 +1,54 @@
 "use client";
 
 /**
- * The homepage. Until 2026-08-15 this was a bare redirect to the evidence
- * page; until 2026-08-16 it led with the headline claims, which made the
- * front door a smaller copy of the evidence page. The owner's direction is a
- * hero page that looks the part, so the reading order changed: a full bleed
- * cinematic hero carries the product's one claim about itself, the matches
- * come next as the footage-first invitation, and the numbers close the page
- * as a slim strip that points at the evidence page instead of duplicating
- * it. The differentiator paragraph came off the hero on the owner's call
- * (2026-08-16): the footage is the hero, the copy is a title card, and the
- * honesty argument lives where the numbers live, on the claims strip and
- * the evidence page.
+ * The homepage, and on the deployed build the whole site.
  *
- * The hero's background is a generated arena loop, an authored product asset
- * under amended hard rule 4, with the committed arena still as its poster,
- * so the page renders identically while the loop is absent or loading.
+ * History, because the reading order has changed three times and each change
+ * had a reason. Until 2026-08-15 this was a bare redirect to the evidence page.
+ * Until 2026-08-16 it led with the headline claims, which made the front door a
+ * smaller copy of the evidence page. Then it became a cinematic hero with the
+ * matches next and a slim claims strip closing. On 2026-08-17 the owner decided
+ * the PUBLISHED site is a marketing page with no real features, so the
+ * marketing body was added and the hero was replaced.
  *
- * Signed out, this page shows no numbers at all, and that is honesty rather
- * than modesty: the evidence tables have no anonymous select policy, so an
- * unauthenticated fetch would return zero rows and render as a project with
- * no measurements. Copy describes what the product is; the numbers wait for
- * a session that can actually read them.
+ * **Two builds, one route.** `IS_PUBLIC_SITE` is a build flag, not a session
+ * check. On the deployed build it is 1, no Supabase or API environment ships,
+ * and this page is nav plus hero plus how-it-works plus features plus CTA plus
+ * footer. Locally it is unset and the page keeps the app front door: the
+ * workbench nav, and the matches and claims a signed in reader can actually
+ * read. The marketing body renders in both, because it describes what is built
+ * and is true either way.
+ *
+ * **Why a dedicated flag** rather than gating on `supabaseConfigured()`, which
+ * would be equivalent today and need no new variable: it would overload "auth
+ * is configured" to also mean "this is the marketing build". A stranger's fresh
+ * clone would then see the marketing shell until they set up Supabase, which
+ * contradicts docs/home.jpg, and the day a Sign in door ships the deployed nav
+ * would silently flip to the full workbench with no API behind it.
+ *
+ * **No numbers when public.** The deployed build has no API, so the claims and
+ * matches sections are not merely empty, they are absent. See PublicSections
+ * for why quoting a frozen figure instead was rejected.
  */
 
 import { useCallback, useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
-import { ArrowRight, ClipboardList, ListVideo, Scale } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 
 import { DashboardNav } from "@/components/DashboardNav";
+import { PublicNav } from "@/components/PublicNav";
 import { ClaimCard } from "@/components/Claim";
-import { HeroStage } from "@/components/HeroStage";
+import {
+  CtaBand,
+  Features,
+  HowItWorks,
+  SiteFooter,
+} from "@/components/PublicSections";
 import {
   AmbientBackdrop,
   Button,
   Card,
-  CardDescription,
   CardTitle,
   PageShell,
   Rise,
@@ -46,35 +59,26 @@ import {
 } from "@/components/ui";
 import { ApiError, api, type Match } from "@/lib/api";
 import { type Claim } from "@/lib/claim";
+import { IS_PUBLIC_SITE, REPO_URL } from "@/lib/site";
 import { useSession } from "@/lib/useSession";
 
-/** What the product is, for a visitor who cannot see the numbers yet. */
-const PILLARS = [
+/**
+ * The hero is dynamically imported with SSR off.
+ *
+ * `three` is the heaviest dependency on this page by a wide margin, and a
+ * marketing page's first paint must not wait on it: the copy and the CTA are
+ * the pitch, the geometry is decoration. The fallback holds the hero's height so
+ * the page does not jump when the scene arrives.
+ */
+const HeroThree = dynamic(
+  () => import("@/components/HeroThree").then((m) => m.HeroThree),
   {
-    icon: Scale,
-    title: "Evidence",
-    body:
-      "Every rate carries the denominator it was computed over and the "
-      + "interval around it, or arrives gated with the count of labels "
-      + "standing between it and existing. There is no third way.",
+    ssr: false,
+    loading: () => (
+      <section className="relative flex min-h-[85vh] w-full items-start justify-center" />
+    ),
   },
-  {
-    icon: ListVideo,
-    title: "Matches",
-    body:
-      "Broadcast footage with the detector's own ball track drawn on it, "
-      + "rally by rally, and a readout that says when a marker is not "
-      + "evidence. The 3D reconstruction is shown with its failures intact.",
-  },
-  {
-    icon: ClipboardList,
-    title: "Labeling",
-    body:
-      "The labeling tool is a product surface, not a notebook. Ground truth "
-      + "is made here, frozen, and measured against, and the thresholds were "
-      + "seeded before any result was seen.",
-  },
-] as const;
+);
 
 export default function Home() {
   const { session, ready, configured } = useSession();
@@ -87,7 +91,7 @@ export default function Home() {
   const [loaded, setLoaded] = useState(false);
 
   const load = useCallback(async () => {
-    if (!session) return;
+    if (IS_PUBLIC_SITE || !session) return;
     try {
       const [headline, listed] = await Promise.all([
         api.headlineClaims(),
@@ -110,18 +114,11 @@ export default function Home() {
 
   return (
     <>
-      <DashboardNav />
+      {IS_PUBLIC_SITE ? <PublicNav /> : <DashboardNav />}
 
-      {/* The hero: full bleed, cinematic, the footage's stage as the ground,
-          and since 2026-08-16 a stage that answers the pointer: the arena
-          drifts against the cursor, the plate drifts with it, and a
-          spotlight sweeps between them. HeroStage owns the layers and
-          disengages under reduced motion; at rest it is the old static
-          hero. */}
-      <HeroStage>
-        {/* Copy in the upper third, under the spotlight; the lower half of
-            the frame stays clear so the table and the arena floor get the
-            screen. */}
+      <HeroThree>
+        {/* Copy in the upper third; the lower half of the frame stays clear so
+            the assembly gets the screen. */}
         <div className="mx-auto max-w-3xl px-6 pb-40 pt-20 text-center sm:pt-24">
           {/* The broadcast package: slug kicker, condensed display wordmark,
               Geist for the copy. The mono stays the voice of measured values
@@ -134,56 +131,62 @@ export default function Home() {
             Table tennis broadcast analysis for coaches and analysts.
           </p>
 
-          {ready && configured && (
-            <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
-              <Button asChild variant="primary" size="lg">
-                <Link href="/dashboard/matches">
-                  Browse matches
-                  <ArrowRight className="size-4" aria-hidden />
-                </Link>
-              </Button>
-              <Button asChild variant="secondary" size="lg">
-                <Link href="/dashboard/evidence">See the evidence</Link>
-              </Button>
-            </div>
-          )}
+          <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
+            {IS_PUBLIC_SITE ? (
+              <>
+                <Button asChild variant="primary" size="lg">
+                  <a href="#how">
+                    How it works
+                    <ArrowRight className="size-4" aria-hidden />
+                  </a>
+                </Button>
+                <Button asChild variant="secondary" size="lg">
+                  <a href={REPO_URL}>View the repo</a>
+                </Button>
+              </>
+            ) : (
+              ready &&
+              configured && (
+                <>
+                  <Button asChild variant="primary" size="lg">
+                    <Link href="/dashboard/matches">
+                      Browse matches
+                      <ArrowRight className="size-4" aria-hidden />
+                    </Link>
+                  </Button>
+                  <Button asChild variant="secondary" size="lg">
+                    <Link href="/dashboard/evidence">See the evidence</Link>
+                  </Button>
+                </>
+              )
+            )}
+          </div>
         </div>
-      </HeroStage>
+      </HeroThree>
 
-      <PageShell className="relative">
+      <div className="relative">
         <AmbientBackdrop strength="dim" />
 
-        {!configured && (
+        {/* The developer message is for a developer. On the published build it
+            would tell a visitor to edit frontend/.env.local, which is nonsense
+            addressed to the wrong reader. */}
+        {!IS_PUBLIC_SITE && !configured && (
           <p className="mx-auto max-w-md pt-8 text-center text-sm text-ink-muted">
             Supabase is not configured. Set NEXT_PUBLIC_SUPABASE_URL and
             NEXT_PUBLIC_SUPABASE_ANON_KEY in frontend/.env.local.
           </p>
         )}
 
-        {/* Signed out: what the product is, with no numbers, because an
-            anonymous session cannot read any and fabricating the shape of
-            them here would be the exact failure the product is about. */}
-        {ready && !session && configured && (
-          <Stagger className="mx-auto mt-12 grid max-w-5xl gap-4 sm:grid-cols-3">
-            {PILLARS.map(({ icon: Icon, title, body }) => (
-              <Rise key={title}>
-                <Card pad="lg" className="h-full gap-3">
-                  <Icon className="size-5 text-accent" aria-hidden />
-                  <CardTitle>{title}</CardTitle>
-                  <CardDescription>{body}</CardDescription>
-                </Card>
-              </Rise>
-            ))}
-          </Stagger>
-        )}
+        <HowItWorks />
+        <Features />
 
-        {/* Signed in: the footage first, because the hero already made the
-            claim about claims; then the numbers as a slim strip that points
-            at the evidence page rather than reprinting it. */}
-        {session && (
-          <>
+        {/* Signed in, and only on a build with an API behind it: the footage
+            first, then the numbers as a slim strip that points at the evidence
+            page rather than reprinting it. */}
+        {!IS_PUBLIC_SITE && session && (
+          <PageShell>
             {error && (
-              <p className="mx-auto mt-8 max-w-xl rounded-control bg-alarm-soft px-4 py-3 text-center text-sm text-alarm">
+              <p className="mx-auto max-w-xl rounded-control bg-alarm-soft px-4 py-3 text-center text-sm text-alarm">
                 {error}
               </p>
             )}
@@ -256,9 +259,12 @@ export default function Home() {
                 />
               )}
             </section>
-          </>
+          </PageShell>
         )}
-      </PageShell>
+
+        <CtaBand />
+        <SiteFooter />
+      </div>
     </>
   );
 }

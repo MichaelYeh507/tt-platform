@@ -144,7 +144,17 @@ notebook, and the labeling tool is a product surface.
 - Frontend: Next.js 16 App Router, TypeScript, Tailwind v4, Recharts. Added in
   Phase 5: Radix primitives with cva/clsx/tailwind-merge, lucide, next-themes,
   react-query, framer-motion, and three via @react-three/fiber for the
-  trajectory viewer. **Never ultralytics**: AGPL-3.0 on a public repo.
+  trajectory viewer and, since 2026-08-17, for the homepage hero.
+  **animejs added 2026-08-17** (MIT, no runtime deps) for the hero's stepped
+  assembly timing: framer drives React bound springs, anime drives geometry
+  timelines, and the split is the reason both are present. **Never
+  ultralytics**: AGPL-3.0 on a public repo.
+
+  **Third party 3D models are not in the stack and the hero is procedural for
+  that reason.** A downloaded mesh from Sketchfab or free3d carries a per model
+  licence, and hard rule 4's amendment covers only assets this project created;
+  a branded model carries its owner's trademark regardless of the mesh licence.
+  Free to download is not licensed to redistribute. Build the geometry.
 - Tests: pytest, and vitest for the frontend
 
 ---
