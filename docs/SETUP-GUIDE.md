@@ -223,12 +223,36 @@ supabase db push
 | `0003_compute_percentiles.sql` | `compute_n`, `compute_p50_ms`, `compute_p95_ms` and `compute_max_ms` on `jobs`, with the five constraints that keep a distribution from being written without its denominator. **Not optional:** `runner.finish()` writes these columns on every job and raises `UndefinedColumn` without them |
 | `0004_coordinate_frame_comments.sql` | Column comments stating the table centred coordinate frame. Metadata only |
 | `0005_detection_confidence_comments.sql` | Column comments on `detections.visible` and `detections.confidence`, recording that the detector's own visibility flag is true for every input. Metadata only |
+| `0006_poses.sql` | Per frame, per person player poses, written by the `pose` job kind. Keyed by `job_id` so re-runs coexist |
+| `0007_match_players.sql` | Which players a match's source title names, as a join table with `title_side`. Written by `scripts/link_players.py` |
+| `0008_player_portraits.sql` | Portrait citation columns on `players`: a portrait is a cited document's own image, hotlinked by the browser and never stored |
+| `0009_portrait_sources.sql` | Generalises the portrait citation from a video to any source document and adds the direct image URL column |
 
 **Apply them by name and never by globbing the directory.** A glob picks up
 `0000_local_auth_shim.sql`, which must never reach Supabase.
 `backend/tests/test_migrations.py` pins the list as an exact tuple, so adding a
 migration means editing that assertion, which is the moment anyone would notice
 `0000` appearing.
+
+2b. **Optional: the match and player derivation chain.** Four scripts turn raw
+   `videos` rows into named matches and players. All four are optional: every
+   surface that reads their output degrades to a designed empty state when the
+   data is absent, so skipping this leaves the dashboard working with matches
+   titled by manifest key and an empty players page. They need `videos` rows,
+   so run them after `fetch.py` (Step 5), in this order:
+
+```bash
+python scripts/link_matches.py          # one matches row per broadcast; --plan previews
+python scripts/derive_match_titles.py   # verbatim source titles and player names, via YouTube oEmbed
+python scripts/link_players.py          # match_players links parsed from the stored titles; --dry-run previews
+python scripts/set_player_portraits.py  # portrait candidates; the owner confirms faces before they render as confirmed
+```
+
+   Each is idempotent and each writes only what its source document states:
+   titles verbatim, player names as spelled, no dates, no near/far sides, no
+   invented fixtures. `set_player_portraits.py` writes candidates only;
+   confirmation (`--confirm-all`) is a human decision after checking faces
+   against footage.
 
 3. Confirm it applied:
 
@@ -448,7 +472,7 @@ cd /tmp && git clone <your-repo> verify && cd verify
 - [ ] `.gitignore` committed before any data touched the tree
 - [ ] No `.env` in `git log --all --full-history -- '*.env'`
 - [ ] Both `.env.example` files present
-- [ ] `0001` through `0005` applied, `0000` not; tables visible in Supabase
+- [ ] `0001` through `0009` applied, `0000` not; tables visible in Supabase
 - [ ] `pytest -q` runs (zero tests is fine at this point; the command must work)
 - [ ] API starts, worker starts, frontend starts
 - [ ] Step 0 gate passed and its results written into `docs/PHASE0-RESULTS.md`

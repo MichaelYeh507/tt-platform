@@ -420,6 +420,76 @@ commented beside them, and are tracked as of the 2026-08-16 evening commit.
 
 Tests **998 backend, 157 frontend**, each suite run alone.
 
+Updated 2026-08-16, night: **the Phase 6 publish work ran.** What exists now,
+all uncommitted pending the owner's review:
+
+- **The README is at its final form**: demo GIF above the fold, the fourth
+  metric and the candidate measurement added, pose pass in the cost table,
+  `pytest -q` and vitest output quoted verbatim from runs made the same
+  evening (998 passed in 252.24s; 157 passed), the ten built surfaces
+  replacing "Not built", the 3D impossible-steps finding and the sign-in
+  gate added to limitations, and setup naming migrations 0001 through 0009
+  by name with the glob warning and the four optional derivation scripts.
+- **The demo GIF exists**: `docs/demo.gif`, 35 frames, 7.9 MB, 1379x730,
+  recorded from the running product signed in. Sequence: homepage hero,
+  matches grid, the Chongqing match page with a rally selected and the
+  footage stepped frame by frame (detector marker mid flight, both
+  skeletons, then the honest "between points" stop), closing on the
+  evidence page's measured and gated cards. Automation overlays disabled.
+  **One question is the owner's at commit time**: the recording contains
+  broadcast footage frames and card thumbnails inside our UI. Amended hard
+  rule 4 names "screen recordings of our own UI such as the Phase 6 demo
+  GIF" committable, and the corpus media ban is absolute; the two meet
+  exactly here and nobody has ruled on the intersection.
+- **`docs/SETUP-GUIDE.md` is current**: the migration table carries 0006
+  through 0009, a new step 2b documents the derivation chain
+  (link_matches, derive_match_titles, link_players, set_player_portraits,
+  every one degrading to a designed empty state), and the step 9 checklist
+  reads 0009.
+- **The fresh-clone path was walked for real** from
+  `github.com/MichaelYeh507/edgeball` on this machine: backend venv 5s,
+  torch install 92s (pip cached; a first-time download is ~2.4 GB and can
+  exceed the five minutes on its own), full requirements at 160s,
+  `torch 2.6.0+cu124 cuda True`; frontend `npm install` 37s and all 157
+  tests pass in the clone. No `.env` in history, one remote, both
+  `.env.example` files present, tracked media is exactly the three
+  authored assets. **One trap found**: a clone under a deep path fails
+  `pip install` with WinError 206 (setuptools' test egg paths pass
+  MAX_PATH); a normal `C:\dev\...` clone is fine.
+- **CI was red on the latest push, the cause is found, bisected and
+  fixed.** The failure predates this session's work: no push had run CI
+  between 2026-08-12 and the 2026-08-16 rename push, and the defect
+  shipped with Phase 2b. Reproduced locally under `requirements-ci.txt`
+  with no env: 678 passed, 318 skipped, **2 errors**, both in
+  `test_run_2b.py`, whose two database backed tests errored connecting to
+  the invented ref `postgres.uvwxyzabcdefghijklmn`. Bisection landed on
+  `test_db_guard.py::test_deleting_the_variable_does_not_disable_the_scratch_database`:
+  it asserts that dotenv repopulates a deleted TEST_DATABASE_URL, but that
+  repopulation is **an os.environ write made by dotenv, not monkeypatch**,
+  and on a machine where the variable was never set (CI),
+  `delenv(raising=False)` records nothing, so teardown leaves the invented
+  URL in the environment. The session scoped `db_url` fixture then hands
+  it to the only two connection using tests not marked `requires_db`. On
+  a dev machine the variable pre exists, delenv records it, teardown
+  restores it, and the leak is invisible, which is why 998 pass locally.
+  The fix pops dotenv's write in a `finally` inside the leaking test, with
+  the mechanism written beside it. Verified: the pair now passes, the
+  CI-style suite gives 678 passed, 320 skipped, 0 errors, and the full
+  local suite was rerun after the fix.
+
+Two mechanisms were also re-read correctly this session, both previously
+misread: **the "two uvicorns racing" pattern is one logical server** (the
+venv `python.exe` is a redirector that spawns the base interpreter as its
+child; count listeners on the port and compare creation times, never count
+`python.exe` rows), and a healthy pytest run was killed on the misreading
+before it was understood. And **the media route intermittently answers 503
+to a `<video>` element's first requests** (each fresh ticket's first tries;
+retries get 206; uvicorn logs none of them and no 503 exists in app code),
+which wedges Chrome's media pipeline into readyState 0 with range requests
+fine; it recovered by itself within about a minute, twice. The GIF's
+footage was stepped with the transport keys instead of playback for this
+reason. Both are in memory with their evidence.
+
 Updated again 2026-08-12, later the same day: rally segmentation built and
 measured, **Phase 2a closed** with one clip producing rallies, 3D trajectories
 and bounces as rows through the real job queue, and two findings that were not

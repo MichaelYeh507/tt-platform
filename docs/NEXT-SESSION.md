@@ -7,7 +7,28 @@ document in this repo.
 Rewritten 2026-08-14 when Phase 4 closed and the README was written. The version
 it replaces described a world with an empty `eval_runs` and no harness.
 
-**Superseded again 2026-08-16 evening; read this block first.** The session
+**Superseded again 2026-08-16 night; read this block first.** The Phase 6
+publish work product exists and is **uncommitted**: the README at its final
+form (demo GIF above the fold, fourth metric, candidate measurement, pose
+pass, verbatim test output, ten surfaces, migrations 0001 to 0009 named,
+derivation chain), `docs/demo.gif` (35 frames, 7.9 MB, recorded from the
+running product; the owner still has to rule on broadcast frames inside an
+authored screen recording before committing it), `docs/SETUP-GUIDE.md`
+brought current, and a one line test fix in
+`backend/tests/test_db_guard.py`. **CI was red on the last push and the
+cause was found and fixed this session**: a monkeypatch/dotenv teardown
+leak in `test_deleting_the_variable_does_not_disable_the_scratch_database`
+left an invented TEST_DATABASE_URL in the environment on machines where
+the variable was never set, and the two `test_run_2b.py` connection tests
+then errored; details in the 2026-08-16 night digest in PROJECT-STATE.
+The fresh clone path was walked for real: backend installs in 160 s with
+pip cached torch, frontend in 37 s with 157 of 157 passing in the clone,
+API starts and answers health, no `.env` in history, tracked media is
+exactly the three authored assets. **What remains for Phase 6**: the owner
+commits and pushes (staging command at the end of the session summary),
+CI goes green on that push, and the GitHub repo description, topics and
+pin from the Part 3 checklist, which are owner account actions. The
+2026-08-16 evening block below still describes the surfaces correctly. The session
 after the morning block below closed the UI consistency pass and the players
 thread, and the project is at the Phase 6 gate. The full record is the
 2026-08-16 afternoon digest entry in `PROJECT-STATE.md`; the short version:

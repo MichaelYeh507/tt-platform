@@ -15,6 +15,8 @@ built by shortening a live password is still that password's prefix.
 
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from urllib.parse import urlsplit
@@ -212,4 +214,16 @@ class TestScratchDatabaseUrl:
         monkeypatch.delenv("TEST_DATABASE_URL", raising=False)
         monkeypatch.delenv("DATABASE_URL", raising=False)
 
-        assert scratch_database_url() == SESSION_SCRATCH
+        # The repopulation this test asserts is an os.environ write made by
+        # dotenv, not by monkeypatch, so teardown does not know to undo it. On
+        # a machine where the variable was never set, delenv(raising=False)
+        # records nothing, the write survives the test, and the session scoped
+        # db_url fixture later hands this invented URL to any unmarked test
+        # requesting a connection. That is exactly how CI went red on
+        # 2026-08-16: two test_run_2b tests errored connecting to
+        # postgres.uvwxyzabcdefghijklmn. Clean up dotenv's write ourselves;
+        # monkeypatch still restores a pre existing value afterwards.
+        try:
+            assert scratch_database_url() == SESSION_SCRATCH
+        finally:
+            os.environ.pop("TEST_DATABASE_URL", None)
