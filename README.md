@@ -30,6 +30,11 @@ would unlock it, not as a hopeful estimate.*
 hotlinked from official headshots with the source cited on each card. Nothing
 here is inferred by a model.*
 
+> **No corpus video, frames, model weights or credentials are committed**, by
+> rule. The corpus is rebuilt from source refs, timestamps and frame ranges by
+> `fetch.py`. The GIF and screenshots above are captures of this project's own
+> UI, which the same rule explicitly permits as authored assets.
+
 ---
 
 ## What it is
@@ -41,6 +46,24 @@ browser. The detection and 3D models are borrowed and cited, not trained here
 ([acknowledgements below](#acknowledgements)); the layer on top, the
 segmentation, the labeling tool, the measurement infrastructure and the analytics
 surfaces, is what this project is.
+
+---
+
+## Why I built this
+
+I have played table tennis since the first grade of elementary school, and
+competed in major tournaments around the US, including qualifying for Nationals.
+That is the reason this project is shaped the way it is.
+
+Watch enough of the sport and you can tell within seconds when an analysis tool
+is guessing. A "shot quality" score or a "technique efficiency" rating tells a
+coach nothing, because nothing behind it was ever checked against a rally anyone
+actually played. Those numbers are model output wearing the costume of a
+measurement, and they are confident in a way the underlying data never earns.
+
+So Edgeball measures what it can and refuses to display what it cannot. The
+numbers below are not flattering ones. They are real, and every one of them names
+the footage it came from.
 
 ---
 
@@ -115,161 +138,65 @@ chosen after seeing the result is a dial.
 
 ## Measured results
 
-Machine **M1**: RTX 4060 Laptop GPU, 8188 MiB, Windows 11. Every figure below was
-measured on it and carries its denominator. `eval_runs` holds 66 rows; everything
-quotable is in `docs/`.
+Machine **M1**: RTX 4060 Laptop GPU, Windows 11. `eval_runs` holds 66 rows.
 
-### Reproduction fidelity
+| Metric | Value | 95% interval | n |
+|---|---|---|---|
+| Detector reproduction, PCK at 5 px | **86.81 %** | 84.19 to 89.06 | 645 / 743 |
+| Ball detection rate, 5 px | **0.879** | 0.861 to 0.894 | 1305 / 1485 |
+| Rally boundary recall | **0.465** | 0.397 to 0.534 | 93 / 200 |
+| Rally boundary precision | **0.195** | 0.162 to 0.233 | 93 / 476 |
+| Median boundary offset | **+12 frames** | 8 to 15 | 93 |
 
-Does the published detector reproduce here, on different hardware, from a fresh
-fetch? SegFormer++ B0 on the recovered TTHQ test split, 743 frames.
+- **All three published PCK values fall inside the measured interval** at 2, 5 and
+  10 px. The test split was reconstructed rather than estimated, and upstream's
+  own PCK function was imported rather than reimplemented.
+- **The 5 px tolerance was fixed after the ladder of candidates was computed**,
+  which is the wrong order. The row records that, and every other tolerance, in
+  its config. 5 px is not the flattering choice.
+- **Two candidate detectors were measured under the identical protocol** over the
+  same 1,485 frames. The intervals overlap, so **no swap was earned**.
+- **Rally boundaries are the only ground truth this project labeled itself**: 200
+  boundaries across 5 sources and 4 matches, frozen before the evaluation ran, on
+  a digested set of 78,953 frames a human actually watched.
+- **Cost at volume**: 78,943 detections over 78,948 frames in 5.89 GPU hours,
+  producing 242 rallies and 167 bounces, plus 133,992 pose rows in about 1.15
+  more. On battery the same work runs 2.8x slower, entirely in the GPU.
+- **Tests**: 998 backend and 174 frontend, 0 failed, 0 skipped, written alongside
+  the code that produces numbers rather than afterward.
 
-| Tolerance | Measured PCK | Numerator | 95% Wilson | Published | Gap |
-|---|---|---|---|---|---|
-| 2 px | **74.83 %** | 556 / 743 | 71.59 to 77.82 | 75.0 % | -0.17 pts |
-| 5 px | **86.81 %** | 645 / 743 | 84.19 to 89.06 | 85.9 % | +0.91 pts |
-| 10 px | **90.85 %** | 675 / 743 | 88.56 to 92.72 | 90.3 % | +0.55 pts |
-
-**All three published values fall inside the measured interval.** The split was
-reconstructed rather than estimated, and upstream's own PCK function was imported
-rather than reimplemented.
-
-### Ball detection rate on held out footage
-
-How often is the shipped detector's marker actually on the ball, measured against
-TTHQ's own per frame annotations on three holdout videos.
-
-| Metric | Value | 95% Wilson | n | Tolerance |
-|---|---|---|---|---|
-| ball_detection_rate | **0.879** | 0.861 to 0.894 | 1305 / 1485 | 5 px, about one ball diameter |
-
-One caveat travels with this number: the 5 px tolerance was fixed **after** a
-ladder of candidate tolerances had been computed, which is the wrong order, and
-the row records that in its config along with every other tolerance. 5 px is not
-the flattering choice; 20 px scores 6.5 points higher.
-
-Two candidate detectors were then measured under the identical protocol over the
-same 1,485 frames: `segformerpp_b2` at 88.35 % [86.62, 89.88] and `wasb` at
-86.60 % [84.77, 88.24] against the shipped b0's 87.88 % [86.12, 89.44]. The
-intervals overlap, so nothing separates at 5 px and **no swap was earned**.
-
-### Rally boundary detection, the only number with ground truth this project labeled itself
-
-200 rally boundaries hand labeled across 5 sources and 4 distinct matches, frozen
-before the evaluation ran. A boundary is one event, a start or an end, so 200
-boundaries is about 100 rallies.
-
-| Metric | Value | 95% interval | n | Method |
-|---|---|---|---|---|
-| Recall | **0.465** | 0.397 to 0.534 | 93 / 200 | Wilson |
-| Precision | **0.195** | 0.162 to 0.233 | 93 / 476 | Wilson |
-| Median boundary offset | **+12 frames** | 8 to 15 | 93 | order statistic |
-
-A produced boundary matches a labeled one when it is the same kind, within 0.6
-seconds, assigned one to one nearest first. The frame set is 78,953 frames of
-footage a human actually watched, frozen and digested.
-
-**These are not good numbers, and the limitations below say why.** They are here
-because a project whose whole claim is that its numbers are trustworthy does not
-get to publish only the flattering ones.
-
-### Deployment cost
-
-| | |
-|---|---|
-| Detection throughput | 0.267 s/frame on AC power, reproduced four times |
-| Pipeline at volume | 78,943 detections over 78,948 frames in **5.89 GPU hours** |
-| Output | 242 rallies, 242 trajectories, 167 bounces |
-| Pose pass | 242 of 242 rally spans, 133,992 pose rows, about 1.15 GPU hours |
-| Per triplet | p50 239.0 to 292.0 ms across five sources |
-
-**On battery the same work runs at 0.701 s/frame**, a uniform 2.8x entirely in the
-GPU, measured. Every throughput figure here is an on-AC figure.
-
-### Tests
-
-**998 backend and 174 frontend, 0 failed, 0 skipped**, written alongside the code
-that produces numbers, not afterward.
-
-```
-$ python -m pytest -q          # backend, 2026-08-16
-998 passed, 2 warnings in 252.24s (0:04:12)
-
-$ npm test                     # frontend, 2026-08-17
-Test Files  10 passed (10)
-     Tests  174 passed (174)
-```
+The rally numbers are not good ones, and the section below says why. They are
+published because a project whose whole claim is that its numbers are trustworthy
+does not get to show only the flattering ones. Every figure here is derived in
+[`docs/`](#documentation), with the full workings.
 
 ---
 
 ## Known limitations
 
-Stated in one line each. The measurement behind every one of them, including two
-readings that were published and then withdrawn, is in
+The short list. The measurement behind every one of these, including two readings
+that were published and then withdrawn, is in
 [`docs/PHASE4-RESULTS.md`](docs/PHASE4-RESULTS.md) and
 [`docs/FAILURE-MODES.md`](docs/FAILURE-MODES.md).
 
-- **Rally boundary recall of 0.465 is a joint test.** It cannot separate "did it
-  find the rally" from "does it agree about which instant the rally begins".
+- **Rally boundary recall is a joint test** and cannot separate "did it find the
+  rally" from "does it agree about which instant the rally begins".
 - **Precision is capped at 0.420 by over production**, before placement quality
-  enters at all: 476 boundaries produced where 200 were labeled. There is no shot
-  change signal, so replays and crowd shots cannot be told from live play.
-- **72 percent of the false positives survive any redefinition of a boundary.**
-  Fixing the definition perfectly is worth 2.15x and no more.
-- **Replays are not the cause, against a prediction made in advance.** Measured,
-  they are 12 of 383 false positives; excluding them moves precision inside its
-  own interval.
-- **Almost none of the misses is a rally the segmenter failed to see.** The
-  failure is placement and merging, not detection.
-- **The segmenter's start displacement roughly doubles off its development set.**
-  Labeling inside those clips is refused in the write path for that reason.
+  enters at all. There is no shot change signal, so replays and crowd shots cannot
+  be told from live play, and 72 percent of the false positives survive any
+  redefinition of what a boundary is.
 - **The 3D reconstruction is physically impossible at volume, and the cause is
   measured.** 11.0 percent of consecutive steps exceed the fastest recorded smash,
   and nine in ten of those sit on a detector jump. The viewer draws the strays
   rather than hiding them.
 - **3D heights are 5 to 72 cm out at annotated contacts on real footage**, against
-  2.7 cm on synthetic input. This is the largest open question in the project.
-  Bounce placement ships with no accuracy claim and its gate reads 0 of 150.
-- **One phase exit condition was missed and waived, by name.** Labeling throughput
+  2.7 cm on synthetic input. This is the largest open question in the project, so
+  bounce placement ships with no accuracy claim and its gate reads 0 of 150.
+- **One phase exit condition was missed and waived, by name**: labeling throughput
   came out at 138.2 boundaries/hr against the 150 asked for, recorded as missed
   rather than resolved by choosing a more favourable idle cut.
 - **The dashboard sits behind a sign in.** Row level security scopes footage to
-  the account that created it and the evidence tables grant no anonymous read, so
-  the Phase 5 exit condition was restated to a signed in stranger.
-
----
-
-## Running it
-
-Requires Python 3.12, Node 20, a Postgres database (Supabase or local), and an
-NVIDIA GPU for anything that touches the model. The dashboard and the evidence
-surfaces run without the GPU; only detection, uplift and pose jobs need it.
-
-```bash
-git clone https://github.com/MichaelYeh507/edgeball.git
-
-cd edgeball/backend && python -m venv .venv
-.venv/Scripts/activate            # .venv/bin/activate on Linux and macOS
-pip install -r requirements.txt   # pins +cu124 wheels; the file gives the index URL
-python -m pytest -q               # 998 tests
-
-cd ../frontend && npm install
-cp .env.example .env.local        # Supabase URL, anon key, API URL
-npm run dev                       # dashboard on localhost:3000
-```
-
-Migrations must be applied **by name, in order**, `0001` through `0009`; do not
-glob the directory. Corpus fetch, the job worker, the evaluation harness and the
-four optional derivation scripts that name matches and players are all covered in
-the setup guide, along with why every one of them is optional.
-
-**Full setup, including the migration list and the CUDA wheel note, is in
-[`docs/SETUP-GUIDE.md`](docs/SETUP-GUIDE.md).**
-
-**No corpus video, frames, model weights or credentials are committed**, by rule.
-The corpus is rebuilt from source refs, timestamps and frame ranges by `fetch.py`.
-The GIF and screenshots above are captures of this project's own UI, which the
-same rule explicitly permits as authored assets.
+  the account that created it and the evidence tables grant no anonymous read.
 
 ---
 
@@ -277,7 +204,7 @@ same rule explicitly permits as authored assets.
 
 | | |
 |---|---|
-| [`docs/SETUP-GUIDE.md`](docs/SETUP-GUIDE.md) | Full setup: migrations by name, CUDA wheels, corpus fetch, the worker, the derivation scripts |
+| [`docs/SETUP-GUIDE.md`](docs/SETUP-GUIDE.md) | **Start here to run it.** Prerequisites (Python 3.12, Node 20, Postgres, an NVIDIA GPU for the model jobs), the migration list applied by name, the CUDA wheel pins, corpus fetch, the worker, and the four optional derivation scripts |
 | [`docs/PROJECT-STATE.md`](docs/PROJECT-STATE.md) | The single current-state document. What is measured, what is broken, what was decided |
 | [`docs/TT-PLATFORM-SPEC.md`](docs/TT-PLATFORM-SPEC.md) | Intent |
 | [`docs/PHASE4-RESULTS.md`](docs/PHASE4-RESULTS.md) | The rally boundary measurement in full, including two readings that were published and then withdrawn |
