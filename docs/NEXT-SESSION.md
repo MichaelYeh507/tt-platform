@@ -26,12 +26,17 @@ account actions, plus this file's own deletion when the phase is declared.
   broadcast footage bytes over the public internet. That is corpus media
   republication, the thing hard rule 4 bans absolutely, at 13 GB scale.
   Do not propose uploading the corpus to any host.
-- **The middle path on the table**: deploy the frontend and evidence
-  surfaces (Vercel free tier fits) against the real Supabase database,
-  with NEXT_PUBLIC_API_URL absent or pointed at nothing, so the match
-  video pages degrade to their designed empty states. Numbers travel,
-  footage does not. The dashboard stays behind sign in (Phase 5's
-  restatement; the evidence tables have no anon select).
+- **The owner chose the shape on 2026-08-17: the published site is a
+  marketing/hero page with no real features.** Not the dashboard, not the
+  evidence surfaces; a landing page. The structural reference is the
+  competitor's live site (tryprovision.vercel.app, read the same day):
+  nav (wordmark, How it works, Features, Sign in), full-bleed hero with
+  one headline and one subline, a numbered Process section at #how, a
+  four-card Features grid, a CTA band, and a footer that names models.
+  Take the structure, never the copy: their page claims SAM2/EgoX flows
+  and "AI-powered coaching tips", which is the class this project refuses.
+  Edgeball's landing says only what is built and measured, or says no
+  numbers at all.
 - Prerequisites to settle BEFORE anything goes live: whether Supabase
   public signups are enabled (decides who "any authenticated user" is;
   the owner was asked and has not answered), CORS origins via
