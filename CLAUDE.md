@@ -238,7 +238,7 @@ measurement; this one gated nothing.
 | 2b pipeline at volume | The same pipeline run across the labeled corpus | **Closed 2026-08-14.** Both passes across all five examined extents: 78,943 detections in 5.89 GPU hours, then 242 rallies, 242 trajectories, 167 bounces. Scope was the whole examined extent, not the labeled rally spans, because precision has no denominator otherwise |
 | 4 measurement | Three numbers exist in `eval_runs` with intervals | **Closed 2026-08-14.** 54 rows. Rally boundary recall **0.465** [0.397, 0.534] on 200 labeled boundaries, precision **0.195** [0.162, 0.233] on 476 produced ones, median offset **+12 frames** on 93 matched pairs. Frame set frozen at 78,953 frames. Read `PHASE4-RESULTS.md` before quoting any of it: recall is a joint test of finding the rally and agreeing about the instant, and precision is capped at 0.420 by over production |
 | 5 analytics + frontend | A **signed in** stranger loads a match and sees gated analytics | **Closed 2026-08-14.** All ten section 9 surfaces built. The condition was restated from "a stranger" because the four evidence tables have no anon select policy, so an anonymous read returns zero rows rather than an error and renders as a project with no measurements. Restatement and cost in `PROJECT-STATE.md` |
-| 6 publish | Fresh clone by a stranger runs in five minutes | **Exit condition met 2026-08-16, closure not yet declared by the owner.** The clone path was walked for real on the published repo (backend installed in 160 s with cached torch wheels, frontend in 37 s with 157/157 passing in the clone, API answering health); README at final form with the demo media, CI green. Outstanding: repo description, topics and pin, owner account actions. A first-time torch download is ~2.4 GB and can exceed the five minutes on its own; that is network, not path friction, and is stated in the README |
+| 6 publish | Fresh clone by a stranger runs in five minutes | **Exit condition met and re-measured 2026-08-17; the owner placed the phase on TEMPORARY CLOSURE, which is not a declaration that it is closed.** Re-walked after the public site shipped, because the 2026-08-16 walk tested a frontend that no longer exists: fresh clone `npm ci` 39.2 s, 174/174 frontend tests, clean build in 20.3 s with no `.env.local`, about 68 s against a backend byte-identical to the walk that measured 160 s. Still outstanding: repo description, topics and pin, all owner account actions. A first-time torch download is ~2.4 GB and can exceed the five minutes on its own; that is network, not path friction |
 
 **A fourth metric was added on 2026-08-15, outside the phase order.**
 `ball_detection_rate` is **0.879** [0.861, 0.894] on **1305 / 1485** annotated
@@ -300,8 +300,12 @@ Write tests alongside the code that produces numbers, not afterward.
 10. Stroke classifier including the facing-away left/right swap
 11. Routes, auth, RLS
 
-The original target was 60 to 80. **998 backend and 157 frontend as of
-2026-08-16 evening**, after the players thread (match links, portraits,
+The original target was 60 to 80. **998 backend and 174 frontend as of
+2026-08-17**, after the public site shipped: 9 tests locking the marketing
+page's no-numbers rule and 8 asserting the hero assembly is mirror symmetric
+about both axes, added because the same lopsidedness bug was found by eye
+three times. 998 and 157 on 2026-08-16 evening, after the players thread
+(match links, portraits,
 hero pages, compare identity headers) and the UI consistency pass; 968 and
 157 that morning after the candidate detector measurement, the V3 match page
 port and the illustrative trace work; 965 and 120 the night before when

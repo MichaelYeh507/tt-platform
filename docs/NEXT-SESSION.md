@@ -7,8 +7,38 @@ document in this repo.
 Rewritten 2026-08-14 when Phase 4 closed and the README was written. The version
 it replaces described a world with an empty `eval_runs` and no harness.
 
-**Superseded 2026-08-17; read this block first. THE TASK: scope and, if the
-owner confirms, execute the deployment.** Phase 6's exit condition is met
+**Superseded again 2026-08-17 evening; read THIS block first, and note that
+this file was deliberately NOT deleted.** The header above says to delete it
+when the phase closes. The owner's words were "temporary closure", said while
+moving to another project, and the checklist is genuinely incomplete, so
+deleting this file would destroy the record of what is left. Delete it when
+the phase is actually declared closed.
+
+**THE PUBLIC SITE SHIPPED.** `https://edgeball.vercel.app`, root directory
+`frontend`, with `NEXT_PUBLIC_PUBLIC_SITE=1` set and nothing else, so no
+Supabase and no API environment reach the published build. Every decision,
+trap and verification is in PROJECT-STATE's 2026-08-17 evening digest; read
+that rather than the now-historical block below, which still describes the
+deployment as an open question and proposes a shape the owner did not choose.
+
+**What is actually outstanding, all owner account actions:**
+
+- The GitHub repo **description** and **topics**, both still empty; `homepage`
+  is already set to the Vercel URL.
+- **Pinning** the repo to the owner's profile.
+- The words "Phase 6 is closed", which have still not been spoken.
+- Optional and deferred by the owner: `NEXT_PUBLIC_SITE_URL` in Vercel, so
+  canonical and social URLs stop pointing at the per-deployment hostname.
+
+**The exit condition was re-measured 2026-08-17** after the site shipped,
+because the earlier walk tested a frontend that no longer exists: fresh clone,
+`npm ci` 39.2 s, 174/174 frontend tests, clean build 20.3 s with no
+`.env.local`, about 68 s against a byte-identical backend that measured 160 s.
+
+---
+
+**Superseded 2026-08-17 morning; everything below is HISTORY. The task WAS:
+scope and, if the owner confirms, execute the deployment.** Phase 6's exit condition is met
 and both publish commits are on main, pushed, CI green (9636d21 the
 publish, 4a822a7 the media remake; the fresh clone was walked for real,
 backend 160 s with cached torch, frontend 37 s, 157/157 in the clone).

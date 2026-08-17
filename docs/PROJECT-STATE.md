@@ -533,6 +533,71 @@ surfaces deployed against the real database, with match video pages
 degrading to their designed empty states, so the numbers travel and the
 footage does not.
 
+Updated again 2026-08-17, evening: **the public site shipped, and Phase 6 is
+on temporary closure rather than declared closed.** The owner's words were
+"temporary closure", said while moving to another project, so this file does
+not record the phase as closed. The exit condition is met and was
+**re-measured after the changes**, which matters because the earlier walk on
+2026-08-16 tested a frontend that no longer exists: a fresh clone of the
+published repo installs with `npm ci` in 39.2 s, runs 174 of 174 frontend
+tests in 4.9 s, and builds clean in 20.3 s **with no `.env.local` present**,
+about 68 s for the frontend against a backend byte-identical to the walk that
+measured 160 s. What is still outstanding is the GitHub repo description,
+topics and pin, all owner account actions; `homepage` is already set to the
+Vercel URL.
+
+**The deployment's shape is not the one the block above scoped.** That block
+proposed frontend plus evidence surfaces against the real Supabase. The owner
+instead chose **a marketing page with no real features**, live at
+`https://edgeball.vercel.app`, root directory `frontend`, with
+**`NEXT_PUBLIC_PUBLIC_SITE=1` set and nothing else**, so no Supabase and no
+API environment reach the published build. That also took the open
+public-signups question off the critical path rather than answering it, and it
+leaves the security review's hardening trio unimplemented and needed only if
+the surface ever widens past static.
+
+Five decisions, all the owner's: no Sign in door; **no numbers on the page at
+all**; a dedicated build flag rather than reusing `supabaseConfigured()`,
+which is equivalent today but would overload "auth is configured" to mean
+"this is the marketing build" and would flip the deployed nav to a dead
+workbench the day a Sign in door ships; `docs/demo.gif` not hosted; and a
+procedural three.js hero.
+
+**No numbers is load bearing and is tested.** A marketing page cannot carry
+`PHASE4-RESULTS`'s caveats, so rally boundary recall read bare looks like a
+broken product, and printing only `ball_detection_rate` instead is the
+cherry-pick this project exists to refuse. `PublicSections.test.tsx` fails if
+any measured figure, percentage or denominator shape reaches the copy.
+Nothing on that page can go stale as a consequence.
+
+**Two traps that cost real time, recorded so they are not rediscovered.** All
+ten section 9 routes are still BUILT on the public build and were verified
+serving a full workbench nav with no API behind them, so `next.config.ts`
+redirects every `/dashboard*` route to `/` when the flag is set; without it
+the deploy contradicts its own premise. And **empty-string shell env vars do
+not override `.env.local`**, because Next treats empty as unset, so a "Vercel
+simulation" build that sets them to `""` silently inlines the local values. A
+non-empty sentinel is what proves an override took. The deployed bundle was
+then checked and carries neither the Supabase URL nor the anon key.
+
+**Hard rule 4 was applied to third-party 3D models and the hero is procedural
+because of it.** A mesh from Sketchfab or free3d carries a per-model licence
+(CC-BY-NC forbids commercial use, the Sketchfab Standard licence restricts
+redistribution), the amendment covers only assets this project created, and a
+branded model carries its owner's trademark whatever the mesh licence says.
+Free to download is not licensed to redistribute. The hero is therefore built
+from primitives in code and rendered as glowing edges, which also keeps it in
+the site's line-art language instead of turning it into a grey product shot.
+
+**Known and deliberately deferred by the owner:** `NEXT_PUBLIC_SITE_URL` is
+unset, so canonical, `og:url` and `og:image` all point at the per-deployment
+hostname rather than the stable one. One Vercel variable and a redeploy.
+
+`animejs` (MIT, no runtime deps) joined the frontend stack for the hero's
+assembly timing. Tests are **998 backend and 174 frontend**; the backend
+figure is unchanged from 2026-08-16 and no backend file changed this session,
+so it stands on that evidence rather than a fresh run.
+
 Updated again 2026-08-12, later the same day: rally segmentation built and
 measured, **Phase 2a closed** with one clip producing rallies, 3D trajectories
 and bounces as rows through the real job queue, and two findings that were not
