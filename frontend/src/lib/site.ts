@@ -19,6 +19,28 @@ export const IS_PUBLIC_SITE = process.env.NEXT_PUBLIC_PUBLIC_SITE === "1";
 export const REPO_URL = "https://github.com/MichaelYeh507/edgeball";
 
 /**
+ * The site's own origin, for canonical links and social card URLs.
+ *
+ * Resolution order and why. `NEXT_PUBLIC_SITE_URL` is the answer once a stable
+ * domain exists and should be set then. Until it does, Vercel's own `VERCEL_URL`
+ * is correct per deployment; it is deliberately read WITHOUT the NEXT_PUBLIC_
+ * prefix because metadata is generated on the server, and a per-deployment
+ * hostname baked into the client bundle would be wrong the moment a new
+ * deployment supersedes it. Localhost last, so a fresh clone needs no
+ * configuration.
+ *
+ * A function rather than a constant: `VERCEL_URL` is only present at build and
+ * request time on the server, and evaluating it at module scope in a file that
+ * client components also import would inline whatever it was during the client
+ * build.
+ */
+export function siteUrl(): string {
+  if (process.env.NEXT_PUBLIC_SITE_URL) return process.env.NEXT_PUBLIC_SITE_URL;
+  if (process.env.VERCEL_URL) return `https://${process.env.VERCEL_URL}`;
+  return "http://localhost:3000";
+}
+
+/**
  * The borrowed work this project stands on. Acknowledged at the top of the
  * README per CLAUDE.md, and named on the site's footer too: the detector was
  * downloaded, not trained here, and the footer is where a visitor looks for
